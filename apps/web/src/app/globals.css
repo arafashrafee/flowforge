@@ -1,0 +1,182 @@
+@import "tailwindcss";
+
+/*
+ * FlowForge design tokens — "Obsidian / Graphite" theme
+ * ------------------------------------------------------------------
+ * A restrained, premium two-mood palette:
+ *  - Graphite neutrals carry structure (borders, surfaces, text)
+ *  - ONE accent (iris) is reserved for interactive highlights
+ *  - Status colors are desaturated and used sparingly (badges only)
+ */
+
+@custom-variant dark (&:is(.dark *));
+
+:root {
+  color-scheme: light;
+  --background: #fafafb;
+  --foreground: #17171c;
+  --card: #ffffff;
+  --muted: #f0f0f3;
+  --muted-foreground: #6b6b76;
+  --border: #e6e6eb;
+  --input: #e2e2e8;
+  --ring: oklch(0.56 0.14 285);
+  --primary: #17171c;
+  --primary-foreground: #fafafb;
+  --secondary: #f0f0f3;
+  --secondary-foreground: #2a2a31;
+  --accent: oklch(0.52 0.15 285);
+  --accent-foreground: #fafafb;
+  --success: #217a56;
+  --success-soft: #e3f5ec;
+  --warning: #92690e;
+  --warning-soft: #f9f0da;
+  --danger: #c43d3d;
+  --danger-soft: #fdeaea;
+  --radius: 0.625rem;
+  --shadow-panel: 0 1px 2px rgb(16 16 20 / 0.04), 0 1px 3px rgb(16 16 20 / 0.03);
+  --shadow-overlay: 0 4px 24px rgb(16 16 20 / 0.10);
+}
+
+.dark {
+  color-scheme: dark;
+  --background: #131316;
+  --foreground: #e9e9ee;
+  --card: #1a1a1f;
+  --muted: #202026;
+  --muted-foreground: #96969f;
+  --border: #28282f;
+  --input: #2e2e36;
+  --ring: oklch(0.7 0.11 285);
+  --primary: #e9e9ee;
+  --primary-foreground: #131316;
+  --secondary: #202026;
+  --secondary-foreground: #d5d5dc;
+  --accent: oklch(0.72 0.1 285);
+  --accent-foreground: #131316;
+  --success: #58c495;
+  --success-soft: #12281e;
+  --warning: #e0ae4a;
+  --warning-soft: #2a2312;
+  --danger: #e56c6c;
+  --danger-soft: #2d1517;
+  --shadow-panel: 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-overlay: 0 4px 24px rgb(0 0 0 / 0.5);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+
+  --shadow-panel: var(--shadow-panel);
+  --shadow-overlay: var(--shadow-overlay);
+
+  --animate-fade-in: fade-in 150ms ease-out;
+  --animate-drawer-in: drawer-in 200ms ease-out;
+  --animate-drawer-out: drawer-out 150ms ease-in;
+
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes drawer-in {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(0);
+    }
+  }
+
+  @keyframes drawer-out {
+    from {
+      transform: translateX(0);
+    }
+    to {
+      transform: translateX(-100%);
+    }
+  }
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+
+  html {
+    height: 100%;
+  }
+
+  body {
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  ::selection {
+    background: color-mix(in oklch, var(--accent) 24%, transparent);
+  }
+
+  /* Subtle scrollbars that match surface tones */
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: color-mix(in oklch, var(--muted-foreground) 28%, transparent);
+    border-radius: 8px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  /* Motion sensitivity — collapse animations for users who opt out */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}

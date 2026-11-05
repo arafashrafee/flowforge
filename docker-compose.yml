@@ -1,0 +1,31 @@
+services:
+  postgres:
+    image: postgres:16.4-alpine
+    environment:
+      POSTGRES_USER: flowforge_owner
+      POSTGRES_PASSWORD: owner_password
+      POSTGRES_DB: flowforge
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U flowforge_owner -d flowforge"]
+      interval: 5s
+      timeout: 2s
+      retries: 10
+
+  redis:
+    image: redis:7.2-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 2s
+      retries: 10
+
+  mock-http:
+    image: node:22.12.0-alpine
+    command: >-
+      node -e "require('http').createServer((req,res)=>{const u=req.url;if(u==='/ok'){res.end(JSON.stringify({ok:true}))}else if(u==='/500'){res.statusCode=500;res.end('err')}else if(u==='/slow'){setTimeout(()=>res.end(JSON.stringify({ok:'slow'})),2000)}else if(u==='/flaky'){req.__c=(req.__c||0)+1;if(req.__c<3){res.statusCode=500;res.end('flaky')}else{res.end(JSON.stringify({ok:'flaky-200'}))}}else{res.end(JSON.stringify({ok:true}))}}).listen(3001)"
+    ports:
+      - "3001:3001"

@@ -1,0 +1,85 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  ADMIN
+  MEMBER
+}
+
+model Organization {
+  id        String   @id @default(uuid())
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users     User[]
+  workflows Workflow[]
+}
+
+model User {
+  id             String       @id @default(uuid())
+  email          String       @unique
+  name           String?
+  role           UserRole     @default(MEMBER)
+  organizationId  String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  /// Argon2id hash of the user's password. Null = no password credential
+  /// (e.g. users created before Phase 1A). Never selected into DTOs.
+  passwordHash   String?
+
+  draftsUpdated  WorkflowDraft[] @relation("UserDrafts")
+  publishedBy    WorkflowPublished[]
+
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+}
+
+model Workflow {
+  id             String       @id @default(uuid())
+  organizationId  String
+  organization    Organization @relation(fields: [organizationId], references: [id])
+  name           String
+  description    String?
+  
+  draft          WorkflowDraft?
+  
+  activeVersionId String? @unique
+  activeVersion   WorkflowPublished? @relation("ActiveVersion", fields: [activeVersionId], references: [id])
+  versions        WorkflowPublished[] @relation("WorkflowVersions")
+
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+}
+
+model WorkflowDraft {
+  id         String   @id @default(uuid())
+  workflowId String   @unique
+  workflow   Workflow @relation(fields: [workflowId], references: [id])
+  
+  content    Json
+  updatedBy  String
+  user       User     @relation("UserDrafts", fields: [updatedBy], references: [id])
+  
+  updatedAt  DateTime @updatedAt
+}
+
+model WorkflowPublished {
+  id         String   @id @default(uuid())
+  workflowId String
+  workflow   Workflow @relation("WorkflowVersions", fields: [workflowId], references: [id])
+  
+  version    Int
+  content    Json
+  publishedBy String
+  user       User     @relation(fields: [publishedBy], references: [id])
+  
+  publishedAt DateTime @default(now())
+
+  activeWorkflow Workflow? @relation("ActiveVersion")
+}

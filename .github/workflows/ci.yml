@@ -1,0 +1,48 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+      - run: npm install -g pnpm@9.15.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16.4-alpine
+        env:
+          POSTGRES_USER: flowforge_owner
+          POSTGRES_PASSWORD: owner_password
+          POSTGRES_DB: flowforge
+        ports: ["5432:5432"]
+      redis:
+        image: redis:7.2-alpine
+        ports: ["6379:6379"]
+    env:
+      DATABASE_URL: "postgresql://flowforge_app:app_password@localhost:5432/flowforge?schema=public"
+      DATABASE_OWNER_URL: "postgresql://flowforge_owner:owner_password@localhost:5432/flowforge?schema=public"
+      REDIS_URL: "redis://localhost:6379"
+      NEXTAUTH_SECRET: "ci-secret"
+      CREDENTIAL_ENCRYPTION_KEY: "0000000000000000000000000000000000000000000000000000000000000000"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+      - run: npm install -g pnpm@9.15.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test

@@ -1,0 +1,61 @@
+import { Redis, type Redis as RedisClient } from "ioredis";
+import { Queue, QueueEvents } from "bullmq";
+
+import { validateWorkerEnv, type WorkerEnv } from "@flowforge/validation";
+import { createLogger } from "./logger.js";
+import { createRedisConnection } from "./connection.js";
+import { createWorker } from "./worker.js";
+import { startHealthReporter } from "./health.js";
+import { installGracefulShutdown } from "./shutdown.js";
+import { QUEUE_NAMES } from "./queues.js";
+
+/**
+ * Worker bootstrap (Phase 0.3).
+ *
+ * Responsibilities:
+ *  - validate environment (fails fast on missing REDIS_URL)
+ *  - connect to Redis
+ *  - start the BullMQ worker with concurrency/backoff defaults
+ *  - start periodic health reporting
+ *  - install graceful shutdown on SIGTERM/SIGINT
+ */
+async function main(): Promise<void> {
+  const env: WorkerEnv = validateWorkerEnv(process.env);
+  const logger = createLogger(env.LOG_LEVEL);
+  const workerId = crypto.randomUUID();
+
+  logger.info(
+    { workerId, concurrency: env.WORKER_CONCURRENCY, queue: QUEUE_NAMES.jobs },
+    "worker booting",
+  );
+
+  const redis: RedisClient = createRedisConnection(env.REDIS_URL);
+
+  const worker = createWorker({
+    connection: redis,
+    logger,
+    concurrency: env.WORKER_CONCURRENCY,
+  });
+
+  // Producers/events reuse the connection; BullMQ duplicates it internally
+  // wherever a dedicated blocking connection is required.
+  const queue = new Queue(QUEUE_NAMES.jobs, { connection: redis as unknown as Redis });
+  const queueEvents = new QueueEvents(QUEUE_NAMES.jobs, { connection: redis as unknown as Redis });
+  await queueEvents.waitUntilReady();
+
+  const health = startHealthReporter(redis, logger, { workerId, pid: process.pid });
+
+  worker.on("error", (err) => {
+    logger.error({ err }, "worker error event");
+  });
+
+  installGracefulShutdown({ worker, queue, queueEvents, redis, health, logger });
+
+  logger.info("worker ready — listening for jobs");
+}
+
+main().catch((err) => {
+  // Startup failure must be loud and unbuffered: raw console before logger ends.
+  console.error(JSON.stringify({ level: "fatal", err: String(err), msg: "worker failed to start" }));
+  process.exit(1);
+});

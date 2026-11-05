@@ -1,0 +1,79 @@
+# FlowForge
+
+Premium, minimalist workflow automation SaaS. Monorepo managed with pnpm workspaces + Turborepo.
+
+## Stack
+
+| Area | Choice |
+|---|---|
+| Web | Next.js 16 (App Router, Turbopack), React 19, TypeScript 5.7 |
+| Worker | Node.js 22 ESM, BullMQ 5, ioredis 5, pino structured logs |
+| Database | PostgreSQL 16 + Prisma (`packages/db`) |
+| Shared | `packages/validation` — Zod schemas incl. env contracts |
+| Infra | docker compose: postgres, redis, mock-http |
+| Tests | Vitest (unit + Redis integration), smoke script |
+
+## Quick start
+
+```bash
+pnpm install            # workspace + all packages
+
+docker compose up -d    # postgres :5432, redis :6379, mock-http :3001
+
+# database (already migrated once; re-run after schema changes)
+pnpm --filter @flowforge/db db:migrate
+
+cp .env.example .env    # then adjust if needed (defaults are local-safe)
+
+pnpm dev                # runs web (http://localhost:3000) + worker together
+```
+
+### Verify the Redis/BullMQ foundation
+
+Terminal 1 — worker (structured logs, heartbeats every 30s):
+
+```bash
+pnpm --filter @flowforge/worker dev
+```
+
+Terminal 2 — enqueue an echo job and read its result back through Redis:
+
+```bash
+pnpm --filter @flowforge/worker smoke
+# -> [smoke] PASS — worker processed job through Redis: {...}
+```
+
+Worker health is written to Redis key `flowforge:worker:health` (TTL 90s):
+
+```bash
+docker compose exec redis redis-cli get flowforge:worker:health
+```
+
+## At a glance — worker internals (Phase 0.3)
+
+| Concern | Behavior |
+|---|---|
+| Queue | `flowforge-jobs` (general foundation queue; engine queues come in Phase 3) |
+| Jobs | `echo` — validates payload, returns `{echoed, receivedAt, startedAt, finishedAt}`; `failing` — retry semantics test harness |
+| Retries | 3 attempts total, exponential backoff from 2s (`src/worker.ts` `WORKER_DEFAULTS`) |
+| Concurrency | 5 job slots per process (`WORKER_CONCURRENCY`) |
+| Logs | pino JSON, service name + jobId + attemptsMade on every line; pretty in dev |
+| Health | 30s heartbeat log + Redis liveness key with 3x TTL |
+| Shutdown | SIGTERM/SIGINT → stop heartbeat → drain in-flight jobs → close connections; deadline guard 15s; second signal exits immediately |
+| Env | validated by `@flowforge/validation` `workerEnvSchema` (REDIS_URL, WORKER_CONCURRENCY, LOG_LEVEL) |
+
+## Commands
+
+| Command | Purpose |
+|---|---|
+| `pnpm lint` / `pnpm typecheck` | ESLint 9 flat config / `tsc --noEmit` across workspace |
+| `pnpm build` | Next.js production build + worker typegraph emit (`dist/`) |
+| `pnpm test` | worker tests — unit + real-Redis integration (needs Redis up) |
+| `pnpm --filter @flowforge/db db:migrate` | apply Prisma migrations (owner role) |
+
+## Notes for contributors
+
+- Node 22 (`.nvmrc`), pnpm 9.15 (`packageManager` field pinned).
+- Worker runs "type: module" ESM with NodeNext module resolution; relative imports use `.js` extensions.
+- Worker `start` scripts execute TypeScript through `tsx`; compiled container packaging lands in Phase 6.
+- Do not commit `.env*` (only `.env.example`); no real credentials anywhere.

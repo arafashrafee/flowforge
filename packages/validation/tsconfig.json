@@ -1,0 +1,17 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    // tsc emits build artifacts for this package (see "build" script), and
+    // TS only permits emit when .ts extension imports are not in play —
+    // sources intentionally use NodeNext-style .js specifiers, so the flag
+    // stays off here.
+    "allowImportingTsExtensions": false,
+    "declaration": true,
+    "outDir": "./dist",
+    "skipLibCheck": true
+  },
+  "include": ["./**/*.ts"],
+  "exclude": ["node_modules", "dist"]
+}
