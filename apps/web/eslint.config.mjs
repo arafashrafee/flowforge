@@ -12,6 +12,9 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Integration harness artifacts — same build-output class as `.next/**`
+    // (the test bootstrap points the harness dev server here; see next.config.ts).
+    ".next-test/**",
   ]),
 ]);
 

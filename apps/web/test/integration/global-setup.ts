@@ -1,16 +1,32 @@
-import { spawn, type ChildProcess } from "node:child_process";
-import { fileURLToPath, URL } from "node:url";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { URL } from "node:url";
 
 import "./bootstrap";
 
+import {
+  ADMIN_DB_NAME,
+  POSTGRES_CONTAINER,
+  ROOT,
+  TEST_DB_NAME,
+  adminDatabaseUrl,
+  testDatabaseUrl,
+} from "./database";
+
 /**
- * Integration suite global setup: boots the Next dev server on port 3100
- * (distinct from any human-run dev server on 3000) and waits for it to
- * answer. First-hit route compilation can take ~10-60s; 5 minutes total
- * covers cold Prisma/argon2 module loads too.
+ * Integration suite global setup.
+ *
+ * 1. Provisions the ISOLATED test database (`flowforge_test`) inside the
+ *    compose Postgres container (idempotent). The development database
+ *    (`flowforge`) is never migrated, written to, or reset here.
+ * 2. Applies Prisma migrations to the test database only
+ *    (`prisma migrate deploy` with DATABASE_URL pointed at the test one).
+ * 3. Boots the Next dev server on port 3100 with DATABASE_URL overridden to
+ *    the test database, and waits for it to answer.
+ *
+ * First-hit route compilation can take ~10-60s; the overall budget of five
+ * minutes covers cold Prisma/argon2 module loads too.
  */
 
-const REPO_ROOT = fileURLToPath(new URL("../../../..", import.meta.url));
 const PORT = 3100;
 const BASE_URL = `http://127.0.0.1:${PORT}`;
 
@@ -18,7 +34,7 @@ const LOG_TAIL_LINES = 40;
 const STARTUP_TIMEOUT_MS = 300_000;
 
 let child: ChildProcess | null = null;
-let logTail: string[] = [];
+const logTail: string[] = [];
 
 function log(line: string): void {
   logTail.push(line);
@@ -26,14 +42,83 @@ function log(line: string): void {
   if (process.env.VITEST_DEBUG) process.stdout.write(`[web:3100] ${line}\n`);
 }
 
+/** Creates the test database if it does not exist. Requires the compose Postgres container. */
+function ensureTestDatabase(): void {
+  const admin = new URL(adminDatabaseUrl());
+  const user = decodeURIComponent(admin.username);
+  const password = decodeURIComponent(admin.password);
+
+  const psql = (args: string[]): string => {
+    const result = spawnSync("docker", ["exec", POSTGRES_CONTAINER, "psql", "-U", user, "-d", ADMIN_DB_NAME, ...args], {
+      // PGPASSWORD scoped to the child only.
+      env: { ...process.env, PGPASSWORD: password },
+      encoding: "utf8",
+    });
+    if (result.error) {
+      throw new Error(
+        `Could not run psql inside ${POSTGRES_CONTAINER} (is docker compose up?). ${result.error.message}`,
+      );
+    }
+    if (result.status !== 0) {
+      throw new Error(`psql failed (status ${result.status}): ${result.stderr}`);
+    }
+    return result.stdout;
+  };
+
+  const existing = psql(["-tAc", `SELECT 1 FROM pg_database WHERE datname = '${TEST_DB_NAME}'`]);
+  if (existing.trim() === "1") return;
+
+  psql(["-tAc", `CREATE DATABASE "${TEST_DB_NAME}"`]);
+  log(`test database ${TEST_DB_NAME} created`);
+}
+
+/** `prisma migrate deploy` strictly against the test database. */
+function applyTestMigrations(): void {
+  const testUrl = testDatabaseUrl();
+  const result = spawnSync(
+    "pnpm",
+    [
+      "--filter",
+      "@flowforge/db",
+      "exec",
+      "prisma",
+      "migrate",
+      "deploy",
+      "--schema",
+      "prisma/schema.prisma",
+    ],
+    {
+      cwd: `${ROOT}/packages/db`,
+      // Schema reads env("DATABASE_URL") — overridden for this child only.
+      env: { ...process.env, DATABASE_URL: testUrl },
+      encoding: "utf8",
+    },
+  );
+  if (result.error) {
+    throw new Error(`Could not run prisma migrate deploy: ${result.error.message}`);
+  }
+  if (result.status !== 0) {
+    throw new Error(`prisma migrate deploy failed:\n${result.stdout}\n${result.stderr}`);
+  }
+  log("test database migrations applied");
+}
+
 export async function setup(): Promise<void> {
+  ensureTestDatabase();
+  applyTestMigrations();
+
   child = spawn(
     "pnpm",
     ["--filter", "web", "exec", "next", "dev", "--port", String(PORT)],
     {
-      cwd: REPO_ROOT,
-      // Inherit the loaded env (AUTH_SECRET, DATABASE_URL, REDIS_URL…).
-      env: process.env,
+      cwd: ROOT,
+      env: {
+        ...process.env,
+        DATABASE_URL: testDatabaseUrl(),
+        // Isolated artifacts + dev lock so a human's dev server (own
+        // <distDir>/lock) keeps running untouched. See next.config.ts.
+        NEXT_TEST_DIST_DIR: ".next-test",
+      },
       stdio: ["ignore", "pipe", "pipe"],
     },
   );
@@ -49,19 +134,12 @@ export async function setup(): Promise<void> {
     }
   });
 
-  const exited = new Promise<void>((resolve) => {
-    child?.on("exit", () => resolve());
-  });
-  void exited;
-
   const deadline = Date.now() + STARTUP_TIMEOUT_MS;
   let lastError: unknown = null;
 
   while (Date.now() < deadline) {
     // Fail fast if the server process died during startup.
-    if (child.exitCode !== null) {
-      break;
-    }
+    if (child.exitCode !== null) break;
     try {
       // Generous per-attempt window: the first request compiles routes.
       const res = await fetch(`${BASE_URL}/login`, {

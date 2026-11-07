@@ -1,16 +1,21 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { getToken, type JWT } from "next-auth/jwt";
 
 /**
- * Optimistic auth gate (Next.js 16 `proxy.ts` — the renamed middleware).
+ * Auth gate (Next.js 16 `proxy.ts` — the renamed middleware).
  *
- * This is a fast path over cookie presence only: no crypto, no DB. A valid
- * signed session cookie is the one signal we can trust exists; the
- * authoritative session check happens in the dashboard layout render
- * (`requireUser`), so a stale/forged cookie still cannot reach protected UI.
+ * The session JWT is cryptographically verified here (Auth.js A256CBC-HS512
+ * JWE, `next-auth/jwt`'s `getToken`) — no DB access, only local key material,
+ * so rejection happens BEFORE any protected segment renders. This matters
+ * under `cacheComponents`: per-segment prerendering ships a protected route's
+ * static content in the flight payload even when the layout gate later
+ * redirects, so a forged cookie must never reach the render at all. The
+ * layout's `requireUser()` stays the authority for live state (deleted users
+ * drop their session immediately, renamed orgs show up instantly).
  *
- *  - Unauthenticated + protected page  → 302 to /login?from=<path>
- *  - Authenticated + /login or /signup → 302 to /
- *  - Everything else                   → pass through
+ *  - Invalid/absent session + protected page → 302 to /login?from=<path>
+ *  - Valid session + /login or /signup       → 302 to /
+ *  - Everything else (incl. all /api/*)      → pass through
  */
 
 const SESSION_COOKIE_NAMES = [
@@ -21,16 +26,46 @@ const SESSION_COOKIE_NAMES = [
 const PUBLIC_PATHS = new Set(["/login", "/signup"]);
 const AUTH_API_PREFIX = "/api/auth";
 
-function hasSessionCookie(request: NextRequest): boolean {
-  return SESSION_COOKIE_NAMES.some((name) => {
+/** Finds a present session cookie (name + value) without validating it. */
+function readSessionCookie(
+  request: NextRequest,
+): { name: string; value: string } | null {
+  for (const name of SESSION_COOKIE_NAMES) {
     const value = request.cookies.get(name)?.value;
-    return typeof value === "string" && value.length > 0;
-  });
+    if (typeof value === "string" && value.length > 0) return { name, value };
+  }
+  return null;
 }
 
-export function proxy(request: NextRequest) {
+/**
+ * `true` only when the cookie decrypts to a well-formed Auth.js JWT. A
+ * missing AUTH_SECRET or any decode failure fails CLOSED (treated as
+ * unauthenticated) — the proxy must never widen access.
+ */
+async function hasValidSessionJwt(request: NextRequest): Promise<boolean> {
+  const cookie = readSessionCookie(request);
+  if (!cookie) return false;
+
+  const secret = process.env.AUTH_SECRET;
+  if (typeof secret !== "string" || secret.length === 0) return false;
+
+  try {
+    const token: JWT | null = await getToken({
+      // Cookie value only — never fall back to `Authorization` headers.
+      req: request,
+      secret,
+      cookieName: cookie.name,
+    });
+    return token !== null;
+  } catch {
+    // Forged/expired/malformed tokens land here too — fail closed.
+    return false;
+  }
+}
+
+export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
-  const authed = hasSessionCookie(request);
+  const authed = await hasValidSessionJwt(request);
 
   if (PUBLIC_PATHS.has(pathname)) {
     if (authed) {

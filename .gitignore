@@ -1,10 +1,14 @@
 node_modules
 .next
+.next-test
 dist
 .turbo
 .env
 .env.local
+# Local secret variants (Development.local, .test.local, .production.local)
+.env*.local
 *.log
+*.tsbuildinfo
 .DS_Store
 coverage
 playwright-report

@@ -18,12 +18,46 @@ import type { Logger } from "../src/logger.js";
  */
 const REDIS_URL = process.env.REDIS_URL ?? "redis://localhost:6379";
 
+/**
+ * Private logical DB for the liveness-key assertions. `flowforge:worker:health`
+ * is a singleton monitoring key per Redis DB — any OTHER live worker (e.g. a
+ * `turbo dev` worker running the same compose Redis) rewrites it every 30s, so
+ * asserting this suite's payload on the shared default DB would race a foreign
+ * writer. DB 3 is dedicated to this suite; BullMQ state stays on the default DB
+ * untouched.
+ */
+const HEALTH_REDIS_URL = `${REDIS_URL.replace(/\/\d*$/, "")}/3`;
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
  * Poll a job until it reaches the terminal `failed` state (all attempts
  * exhausted). Fails the caller if the state is never reached in time.
  */
+/**
+ * The heartbeat's initial write is fired async (`void beat()` in
+ * startHealthReporter), and a previous killed run can leave a stale blob
+ * under the same key for up to HEALTH_TTL_SECONDS. Poll until the key
+ * carries THIS worker's identity, then assert the full contract.
+ */
+async function waitForHeartbeat(
+  redis: Redis,
+  expectedWorkerId: string,
+): Promise<{ ok: boolean; workerId: string; pid: number }> {
+  const deadline = Date.now() + 10_000;
+  for (;;) {
+    const raw = await redis.get(HEALTH_KEY);
+    if (raw !== null) {
+      const parsed = JSON.parse(raw) as { ok: boolean; workerId: string; pid: number };
+      if (parsed.workerId === expectedWorkerId) return parsed;
+    }
+    if (Date.now() > deadline) {
+      throw new Error(`heartbeat for workerId ${expectedWorkerId} was not observed within 10s`);
+    }
+    await sleep(50);
+  }
+}
+
 async function waitForTerminalFailed(queue: Queue, jobId: string, timeoutMs = 20_000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -52,6 +86,7 @@ const noopLogger: Logger = {
 
 describe("bullmq foundation", () => {
   let connection: Redis;
+  let healthConnection: Redis;
   let worker: Worker;
   let healthReporter: Awaited<ReturnType<typeof startHealthReporter>>;
   let workerId: string;
@@ -61,7 +96,10 @@ describe("bullmq foundation", () => {
     await connection.ping(); // fails fast if Redis is not reachable
 
     workerId = crypto.randomUUID();
-    healthReporter = startHealthReporter(connection, noopLogger, { workerId, pid: process.pid });
+    healthConnection = new Redis(HEALTH_REDIS_URL, { maxRetriesPerRequest: null });
+    await healthConnection.ping(); // fails fast if the logical DB is not reachable
+
+    healthReporter = startHealthReporter(healthConnection, noopLogger, { workerId, pid: process.pid });
 
     worker = createWorker({ connection, logger: noopLogger, concurrency: 2 });
     await worker.waitUntilReady();
@@ -70,6 +108,7 @@ describe("bullmq foundation", () => {
   afterAll(async () => {
     await healthReporter?.stop();
     await worker?.close();
+    healthConnection?.disconnect();
     connection?.disconnect();
   });
 
@@ -133,23 +172,22 @@ describe("bullmq foundation", () => {
   });
 
   it("writes a heartbeat to Redis that stops cleanly on shutdown", async () => {
-    const raw = await connection.get(HEALTH_KEY);
-    expect(raw).not.toBeNull();
-
-    const parsed = JSON.parse(raw as string) as { ok: boolean; workerId: string; pid: number };
+    const parsed = await waitForHeartbeat(healthConnection, workerId);
     expect(parsed.ok).toBe(true);
     expect(parsed.workerId).toBe(workerId);
     expect(parsed.pid).toBe(process.pid);
 
     // Liveness key carries a TTL so a crashed worker's heartbeat self-expires.
-    const ttl = await connection.ttl(HEALTH_KEY);
+    const ttl = await healthConnection.ttl(HEALTH_KEY);
     expect(ttl).toBeGreaterThan(0);
     expect(ttl).toBeLessThanOrEqual(HEALTH_TTL_SECONDS);
 
     // stop() must clear the key so monitoring never reads a stale "ok".
     await healthReporter.stop();
-    expect(await connection.exists(HEALTH_KEY)).toBe(0);
-    healthReporter = startHealthReporter(connection, noopLogger, { workerId, pid: process.pid });
-    await new Promise((r) => setTimeout(r, 50));
+    expect(await healthConnection.exists(HEALTH_KEY)).toBe(0);
+    healthReporter = startHealthReporter(healthConnection, noopLogger, { workerId, pid: process.pid });
+    // The restarted reporter leaves a live heartbeat for afterAll to stop —
+    // deterministically awaited instead of a sleep-based guess.
+    await waitForHeartbeat(healthConnection, workerId);
   });
 });
