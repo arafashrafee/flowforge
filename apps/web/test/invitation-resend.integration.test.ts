@@ -193,7 +193,7 @@ describe("invitation resend", () => {
       data: { activeOrganizationId: admin.organizationId, organizationId: admin.organizationId },
     });
 
-    const attacker = await registerAccount(attackerEmail);
+    await registerAccount(attackerEmail);
 
     const adminJar = await login(adminEmail);
     const createResponse = await jarFetch(adminJar, "/api/organization/invitations", {

@@ -171,8 +171,9 @@ describe("live membership authorization (1B-A2)", () => {
     const home = await jarFetch(jar, "/");
     const html = await home.text();
 
-    // The partial-prerender response may have started as 200; verify the
-    // protected, membership-gated content is absent instead of a redirect.
+    // The protected route must be fully dynamic: no authenticated or tenant
+    // dashboard content may be emitted after membership revocation.
+    expect(html).toContain("NEXT_REDIRECT;replace;/login;307;");
     expect(html).not.toContain("interactive preview");
   });
 

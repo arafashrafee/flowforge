@@ -45,10 +45,27 @@ export function rateLimitKey(scope: RateScope, identity: string): string {
  * behind a proxy/load balancer that sets X-Forwarded-For (or X-Real-IP);
  * otherwise every request shares the "unknown" bucket.
  */
+/**
+ * Whether X-Forwarded-For and X-Real-IP may identify the client.
+ *
+ * By default headers are ignored to avoid trivial rate-limit bucket spoofing.
+ * Local development/test runs trust loopback proxies, while production requires
+ * an explicit `TRUST_PROXY=true` behind a trusted reverse proxy or load
+ * balancer.
+ */
+function trustProxyHeaders(): boolean {
+  if (process.env.TRUST_PROXY === "true") return true;
+  return process.env.NODE_ENV !== "production";
+}
+
 export function clientIpFromHeader(
   forwarded: string | null | undefined,
   realIp?: string | null,
+  trustProxy?: boolean,
 ): string {
+  if ((trustProxy ?? trustProxyHeaders()) === false) {
+    return "unknown";
+  }
   if (forwarded) {
     // X-Forwarded-For is a comma list; the leftmost entry is the client.
     const first = forwarded.split(",")[0]?.trim() ?? "";
