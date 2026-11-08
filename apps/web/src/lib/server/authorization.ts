@@ -1,0 +1,69 @@
+import { redirect } from "next/navigation";
+
+import { auth } from "@/auth";
+import {
+  findCurrentOrganizationContext as findCurrentContext,
+} from "@/lib/server/auth-service";
+import type { UserRole } from "@flowforge/db";
+import { roleHasPermission, type Permission } from "@/lib/server/permissions";
+import { NextResponse } from "next/server";
+
+export type OrganizationContext = {
+  userId: string;
+  organizationId: string;
+  role: UserRole;
+};
+
+/**
+ * Live organization context resolved from the database. The function never
+ * trusts client-submitted organization ids or JWT claims: it starts from the
+ * verified Auth.js session id and then loads the matching membership row.
+ */
+export async function getCurrentOrganizationContext(): Promise<OrganizationContext | null> {
+  const session = await auth();
+  const userId = session?.user?.id;
+  if (!userId) return null;
+  return findCurrentContext(userId);
+}
+
+export async function requireOrganizationMembership(): Promise<OrganizationContext> {
+  const context = await getCurrentOrganizationContext();
+  if (!context) redirect("/login");
+  return context;
+}
+
+export async function requireOrganizationPermission(
+  permission: Permission,
+): Promise<OrganizationContext> {
+  const context = await requireOrganizationMembership();
+  if (!roleHasPermission(context.role, permission)) {
+    // Keep the redirect target generic; do not reveal why access failed.
+    redirect("/");
+  }
+  return context;
+}
+
+/** API-facing variant that returns JSON responses instead of redirects. */
+export async function requireApiOrganizationContext(): Promise<
+  | { context: OrganizationContext; response: null }
+  | { context: null; response: NextResponse }
+> {
+  const context = await getCurrentOrganizationContext();
+  if (!context) {
+    return {
+      context: null,
+      response: NextResponse.json({ error: "Authentication required." }, { status: 401 }),
+    };
+  }
+  return { context, response: null };
+}
+
+export async function requireApiPermission(
+  context: OrganizationContext,
+  permission: Permission,
+): Promise<NextResponse | null> {
+  if (!roleHasPermission(context.role, permission)) {
+    return NextResponse.json({ error: "Forbidden." }, { status: 403 });
+  }
+  return null;
+}

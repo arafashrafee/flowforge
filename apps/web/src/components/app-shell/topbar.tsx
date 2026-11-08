@@ -11,6 +11,7 @@ import {
 } from "@/components/app-shell/nav-config";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { UserMenu } from "@/components/app-shell/user-menu";
+import { WorkspaceSwitcher } from "@/components/app-shell/workspace-switcher";
 import { cn } from "@/lib/utils";
 
 function titleFor(pathname: string): string {
@@ -23,13 +24,23 @@ export type TopBarProps = {
   user: { name: string | null; email: string; role: string };
   organizationName: string;
   initials: string;
+  workspaces?: { id: string; name: string; role: "ADMIN" | "MEMBER" }[];
+  activeWorkspaceId?: string;
+  activeWorkspaceRole?: "ADMIN" | "MEMBER";
 };
 
 /**
  * Top navigation header — page title, signed-in workspace chip, theme toggle,
  * the account menu (logout) and the accessible mobile navigation drawer.
  */
-export function TopBar({ user, organizationName, initials }: TopBarProps) {
+export function TopBar({
+  user,
+  organizationName,
+  initials,
+  workspaces = [],
+  activeWorkspaceId,
+  activeWorkspaceRole = "MEMBER",
+}: TopBarProps) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
 
@@ -131,6 +142,12 @@ export function TopBar({ user, organizationName, initials }: TopBarProps) {
       >
         {organizationName}
       </span>
+
+      <WorkspaceSwitcher
+        workspaces={workspaces}
+        activeWorkspaceId={activeWorkspaceId ?? organizationName}
+        activeRole={activeWorkspaceRole}
+      />
 
       <div className="ml-auto flex items-center gap-2">
         <ThemeToggle />

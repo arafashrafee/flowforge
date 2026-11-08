@@ -18,67 +18,122 @@ model Organization {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  users     User[]
-  workflows Workflow[]
+  users       User[]
+  members     OrganizationMember[]
+  activeUsers User[]                   @relation("ActiveOrganization")
+  workflows   Workflow[]
+  invitations OrganizationInvitation[]
 }
 
 model User {
-  id             String       @id @default(uuid())
-  email          String       @unique
-  name           String?
-  role           UserRole     @default(MEMBER)
-  organizationId  String
-  organization   Organization @relation(fields: [organizationId], references: [id])
+  id                   String                   @id @default(uuid())
+  email                String                   @unique
+  name                 String?
+  role                 UserRole                 @default(MEMBER)
+  organizationId       String
+  organization         Organization             @relation(fields: [organizationId], references: [id])
+  activeOrganizationId String?
+  activeOrganization   Organization?            @relation("ActiveOrganization", fields: [activeOrganizationId], references: [id], onDelete: SetNull)
+  memberships          OrganizationMember[]
+  createdInvitations   OrganizationInvitation[] @relation("CreatedInvitations")
   /// Argon2id hash of the user's password. Null = no password credential
   /// (e.g. users created before Phase 1A). Never selected into DTOs.
-  passwordHash   String?
+  passwordHash         String?
 
-  draftsUpdated  WorkflowDraft[] @relation("UserDrafts")
-  publishedBy    WorkflowPublished[]
+  draftsUpdated WorkflowDraft[]     @relation("UserDrafts")
+  publishedBy   WorkflowPublished[]
 
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model OrganizationMember {
+  id             String       @id @default(uuid())
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  role           UserRole
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
+
+  @@unique([userId, organizationId])
+  @@index([organizationId])
+  @@index([userId])
+}
+
+/// Active-pending uniqueness is enforced by the manually maintained partial
+/// index OrganizationInvitation_one_active_pending_key (see migration
+/// 20261108090000_invitation_active_pending_index). Prisma cannot express this
+/// partial index natively.
+model OrganizationInvitation {
+  id             String           @id @default(uuid())
+  organizationId String
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  email          String
+  role           UserRole
+  status         InvitationStatus
+  createdById    String?
+  createdBy      User?            @relation("CreatedInvitations", fields: [createdById], references: [id], onDelete: SetNull)
+  tokenHash      String?          @unique
+  expiresAt      DateTime
+  acceptedAt     DateTime?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  @@unique([organizationId, email, status])
+  @@index([organizationId])
+  @@index([organizationId, status])
+  @@index([email])
+  @@index([createdById])
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  REVOKED
+  EXPIRED
 }
 
 model Workflow {
   id             String       @id @default(uuid())
-  organizationId  String
-  organization    Organization @relation(fields: [organizationId], references: [id])
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
   name           String
   description    String?
-  
-  draft          WorkflowDraft?
-  
-  activeVersionId String? @unique
-  activeVersion   WorkflowPublished? @relation("ActiveVersion", fields: [activeVersionId], references: [id])
+
+  draft WorkflowDraft?
+
+  activeVersionId String?             @unique
+  activeVersion   WorkflowPublished?  @relation("ActiveVersion", fields: [activeVersionId], references: [id])
   versions        WorkflowPublished[] @relation("WorkflowVersions")
 
-  createdAt      DateTime     @default(now())
-  updatedAt      DateTime     @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }
 
 model WorkflowDraft {
   id         String   @id @default(uuid())
   workflowId String   @unique
   workflow   Workflow @relation(fields: [workflowId], references: [id])
-  
-  content    Json
-  updatedBy  String
-  user       User     @relation("UserDrafts", fields: [updatedBy], references: [id])
-  
-  updatedAt  DateTime @updatedAt
+
+  content   Json
+  updatedBy String
+  user      User   @relation("UserDrafts", fields: [updatedBy], references: [id])
+
+  updatedAt DateTime @updatedAt
 }
 
 model WorkflowPublished {
   id         String   @id @default(uuid())
   workflowId String
   workflow   Workflow @relation("WorkflowVersions", fields: [workflowId], references: [id])
-  
-  version    Int
-  content    Json
+
+  version     Int
+  content     Json
   publishedBy String
-  user       User     @relation(fields: [publishedBy], references: [id])
-  
+  user        User   @relation(fields: [publishedBy], references: [id])
+
   publishedAt DateTime @default(now())
 
   activeWorkflow Workflow? @relation("ActiveVersion")
