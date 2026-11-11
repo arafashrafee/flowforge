@@ -15,6 +15,7 @@ jobs:
           node-version: "22"
           cache: "pnpm"
       - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @flowforge/db exec prisma generate --schema prisma/schema.prisma
       - run: pnpm lint
       - run: pnpm typecheck
 
@@ -45,4 +46,5 @@ jobs:
           node-version: "22"
           cache: "pnpm"
       - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @flowforge/db exec prisma generate --schema prisma/schema.prisma
       - run: pnpm test
