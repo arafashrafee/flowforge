@@ -252,90 +252,101 @@ export async function publishWorkflowVersion(
   expectedRevision: number | undefined,
   publishingUserId: string,
 ): Promise<PublishWorkflowResult> {
-  return db.$transaction(
-    async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${workflowId})::bigint)`;
+  const maxSerializationRetries = 3;
+  for (let attempt = 0; attempt < maxSerializationRetries; attempt += 1) {
+    try {
+      return await db.$transaction(
+        async (tx) => {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${workflowId})::bigint)`;
 
-      const workflow = await tx.workflow.findFirst({
-        where: { id: workflowId, organizationId },
-      });
-      if (!workflow) return { ok: false, reason: "not_found" };
+          const workflow = await tx.workflow.findFirst({
+            where: { id: workflowId, organizationId },
+          });
+          if (!workflow) return { ok: false, reason: "not_found" };
 
-      const draft = await tx.workflowDraft.findUnique({
-        where: { workflowId },
-      });
+          const draft = await tx.workflowDraft.findUnique({
+            where: { workflowId },
+          });
 
-      if (expectedRevision !== undefined && draft?.revision !== expectedRevision) {
-        return {
-          ok: false,
-          reason: "conflict",
-          currentRevision: draft?.revision ?? 0,
-        };
-      }
+          if (expectedRevision !== undefined && draft?.revision !== expectedRevision) {
+            return {
+              ok: false,
+              reason: "conflict",
+              currentRevision: draft?.revision ?? 0,
+            };
+          }
 
-      if (!draft?.content) {
-        return { ok: false, reason: "invalid" };
-      }
+          if (!draft?.content) {
+            return { ok: false, reason: "invalid" };
+          }
 
-      const { workflowDraftContentSchema } = await import("@/lib/workflows/draft-schema");
-      const { validateWorkflowGraph } = await import("@/lib/workflows/validate-workflow-graph");
-      let content: (typeof workflowDraftContentSchema)["_output"];
-      try {
-        content = workflowDraftContentSchema.parse(draft.content);
-      } catch {
-        return { ok: false, reason: "invalid" };
-      }
+          const { workflowDraftContentSchema } = await import("@/lib/workflows/draft-schema");
+          const { validateWorkflowGraph } = await import("@/lib/workflows/validate-workflow-graph");
+          let content: (typeof workflowDraftContentSchema)["_output"];
+          try {
+            content = workflowDraftContentSchema.parse(draft.content);
+          } catch {
+            return { ok: false, reason: "invalid" };
+          }
 
-      if (content.nodes.length === 0) return { ok: false, reason: "invalid" };
+          if (content.nodes.length === 0) return { ok: false, reason: "invalid" };
 
-      const graph = validateWorkflowGraph(content.nodes as never, content.edges as never);
-      const blockingIssues = graph.filter(
-        (issue) => issue.severity === "error" || issue.severity === "warning",
-      );
-      if (blockingIssues.length > 0) return { ok: false, reason: "invalid" };
+          const graph = validateWorkflowGraph(content.nodes as never, content.edges as never);
+          const blockingIssues = graph.filter(
+            (issue) => issue.severity === "error" || issue.severity === "warning",
+          );
+          if (blockingIssues.length > 0) return { ok: false, reason: "invalid" };
 
-      const latest = await tx.workflowPublished.findFirst({
-        where: { workflowId },
-        orderBy: { version: "desc" },
-        select: { version: true },
-      });
-      const nextVersion = (latest?.version ?? 0) + 1;
+          const latest = await tx.workflowPublished.findFirst({
+            where: { workflowId },
+            orderBy: { version: "desc" },
+            select: { version: true },
+          });
+          const nextVersion = (latest?.version ?? 0) + 1;
 
-      let published: WorkflowPublished;
-      try {
-        published = await tx.workflowPublished.create({
-          data: {
-            workflowId,
-            version: nextVersion,
-            content: content as never,
-            publishedBy: publishingUserId,
-          },
-        });
-      } catch (error) {
-        if (
-          error instanceof Prisma.PrismaClientKnownRequestError &&
-          error.code === "P2002"
-        ) {
-          return { ok: false, reason: "conflict", currentRevision: draft.revision };
-        }
-        throw error;
-      }
+          let published: WorkflowPublished;
+          try {
+            published = await tx.workflowPublished.create({
+              data: {
+                workflowId,
+                version: nextVersion,
+                content: content as never,
+                publishedBy: publishingUserId,
+              },
+            });
+          } catch (error) {
+            if (
+              error instanceof Prisma.PrismaClientKnownRequestError &&
+              error.code === "P2002"
+            ) {
+              return { ok: false, reason: "conflict", currentRevision: draft.revision };
+            }
+            throw error;
+          }
 
-      await tx.workflow.update({
-        where: { id: workflowId },
-        data: {
-          activeVersionId: published.id,
-          updatedAt: new Date(),
+          await tx.workflow.update({
+            where: { id: workflowId },
+            data: {
+              activeVersionId: published.id,
+              updatedAt: new Date(),
+            },
+          });
+
+          return {
+            ok: true,
+            version: published.version,
+            publishedVersionId: published.id,
+            publishedAt: published.publishedAt,
+          };
         },
-      });
+        { isolationLevel: "Serializable" },
+      );
+    } catch (error) {
+      const retryable =
+        error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034";
+      if (!retryable || attempt === maxSerializationRetries - 1) throw error;
+    }
+  }
 
-      return {
-        ok: true,
-        version: published.version,
-        publishedVersionId: published.id,
-        publishedAt: published.publishedAt,
-      };
-    },
-    { isolationLevel: "Serializable" },
-  );
+  throw new Error("Serializable workflow publish retry loop exhausted.");
 }
