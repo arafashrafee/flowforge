@@ -36,7 +36,6 @@ jobs:
       DATABASE_URL: "postgresql://flowforge_app:app_password@localhost:5432/flowforge?schema=public"
       DATABASE_OWNER_URL: "postgresql://flowforge_owner:owner_password@localhost:5432/flowforge?schema=public"
       REDIS_URL: "redis://localhost:6379"
-      NEXTAUTH_SECRET: "ci-secret"
       CREDENTIAL_ENCRYPTION_KEY: "0000000000000000000000000000000000000000000000000000000000000000"
     steps:
       - uses: actions/checkout@v4
@@ -47,4 +46,13 @@ jobs:
           cache: "pnpm"
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @flowforge/db exec prisma generate --schema prisma/schema.prisma
+      - name: Generate ephemeral auth secret
+        run: |
+          node <<'NODE'
+          const { randomBytes } = require("node:crypto");
+          const { appendFileSync } = require("node:fs");
+          const secret = randomBytes(32).toString("hex");
+          console.log("::add-mask::" + secret);
+          appendFileSync(process.env.GITHUB_ENV, "AUTH_SECRET=" + secret + "\n");
+          NODE
       - run: pnpm test
