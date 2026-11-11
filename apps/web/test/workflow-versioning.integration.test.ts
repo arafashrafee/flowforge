@@ -1,6 +1,9 @@
 import "./integration/bootstrap";
 
+import { Queue } from "bullmq";
+import { Redis } from "ioredis";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { WORKFLOW_EXECUTION_JOB_NAME, WORKFLOW_EXECUTION_QUEUE_NAME } from "@flowforge/validation";
 
 import { testDatabaseUrl } from "./integration/database";
 import { clearAuthRateLimits } from "@/lib/server/rate-limit";
@@ -108,6 +111,7 @@ beforeEach(async () => {
 });
 
 afterAll(async () => {
+  await db.workflowExecution.deleteMany({ where: { workflowId: { in: trackedWorkflowIds } } });
   await db.workflowPublished.deleteMany({ where: { workflowId: { in: trackedWorkflowIds } } });
   await db.workflowDraft.deleteMany({ where: { workflowId: { in: trackedWorkflowIds } } });
   await db.workflow.deleteMany({ where: { id: { in: trackedWorkflowIds } } });
@@ -700,5 +704,168 @@ describe("workflow versioning and publishing", () => {
     const missing = await jarFetch(jar, `/api/workflows/${workflowId}/versions/99/activate`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ expectedActiveVersionId: versions[0]!.id }) });
     expect(missing.status).toBe(404);
     expect((await db.workflow.findUnique({ where: { id: workflowId } }))?.activeVersionId).toBe(versions[0]!.id);
+  });
+});
+
+describe("manual workflow execution", () => {
+  const manualTrigger = {
+    id: "execution-trigger",
+    type: "manualTrigger",
+    position: { x: 0, y: 0 },
+    data: {
+      kind: "manualTrigger",
+      label: "Manual Trigger",
+      description: "",
+      config: { kind: "manualTrigger", label: "Manual Trigger", description: "" },
+    },
+  };
+
+  async function createWorkflow(jar: CookieJar, name: string): Promise<string> {
+    const response = await jarFetch(jar, "/api/workflows", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name }),
+    });
+    const body = await response.json() as { workflow: { id: string } };
+    trackedWorkflowIds.push(body.workflow.id);
+    return body.workflow.id;
+  }
+
+  it("requires an ADMIN and a tenant-owned published version", async () => {
+    const ownerEmail = randomEmail("execution-owner");
+    const owner = await registerAccount(ownerEmail);
+    const ownerJar = await login(ownerEmail);
+    const otherEmail = randomEmail("execution-other");
+    await registerAccount(otherEmail);
+    const otherJar = await login(otherEmail);
+
+    const workflowId = await createWorkflow(ownerJar, "Execution Permissions");
+    const missing = await jarFetch(ownerJar, `/api/workflows/${workflowId}/executions`, { method: "POST" });
+    expect(missing.status).toBe(409);
+    expect(await db.workflowExecution.count({ where: { workflowId } })).toBe(0);
+
+    expect((await saveDraft(ownerJar, workflowId, [manualTrigger], 1)).status).toBe(200);
+    expect((await jarFetch(ownerJar, `/api/workflows/${workflowId}/publish`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ revision: 1 }),
+    })).status).toBe(201);
+
+    await db.organizationMember.updateMany({
+      where: { userId: owner.userId, organizationId: owner.organizationId },
+      data: { role: "MEMBER" },
+    });
+    expect((await jarFetch(ownerJar, `/api/workflows/${workflowId}/executions`, { method: "POST" })).status).toBe(403);
+    expect((await jarFetch(otherJar, `/api/workflows/${workflowId}/executions`, { method: "POST" })).status).toBe(404);
+    expect(await db.workflowExecution.count({ where: { workflowId } })).toBe(0);
+  });
+
+  it("captures the active immutable version, completes once, and fails unsupported nodes", async () => {
+    const email = randomEmail("execution-e2e");
+    const account = await registerAccount(email);
+    const jar = await login(email);
+    const workflowId = await createWorkflow(jar, "Manual Execution");
+    expect((await saveDraft(jar, workflowId, [manualTrigger], 1)).status).toBe(200);
+    expect((await jarFetch(jar, `/api/workflows/${workflowId}/publish`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ revision: 1 }),
+    })).status).toBe(201);
+    expect((await saveDraft(jar, workflowId, [{ ...manualTrigger, position: { x: 3, y: 4 } }], 1)).status).toBe(200);
+    expect((await jarFetch(jar, `/api/workflows/${workflowId}/publish`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ revision: 2 }),
+    })).status).toBe(201);
+    const versions = await db.workflowPublished.findMany({ where: { workflowId }, orderBy: { version: "asc" } });
+    const originalActiveId = versions[1]!.id;
+    const capturedSnapshot = versions[1]!.content;
+
+    const enqueue = await jarFetch(jar, `/api/workflows/${workflowId}/executions`, { method: "POST" });
+    expect(enqueue.status).toBe(202);
+    const accepted = await enqueue.json() as { executionId: string; status: string; version: number };
+    expect(accepted).toMatchObject({ status: "QUEUED", version: 2 });
+    const executionBefore = await db.workflowExecution.findUnique({ where: { id: accepted.executionId } });
+    expect(executionBefore?.publishedVersionId).toBe(originalActiveId);
+    expect(executionBefore?.organizationId).toBe(account.organizationId);
+
+    // A publication/activation after enqueue cannot retarget this run.
+    await db.workflow.update({ where: { id: workflowId }, data: { activeVersionId: versions[0]!.id } });
+
+    const redis = new Redis(process.env.REDIS_URL!, { maxRetriesPerRequest: null });
+    const queue = new Queue(WORKFLOW_EXECUTION_QUEUE_NAME, { connection: redis });
+    const jobId = `workflow-execution-${accepted.executionId}`;
+    const duplicateJobId = `duplicate-${crypto.randomUUID()}`;
+    let worker: import("bullmq").Worker | undefined;
+    try {
+      const queuedJob = await queue.getJob(jobId);
+      expect(queuedJob?.data).toEqual({ executionId: accepted.executionId });
+      expect(Object.keys(queuedJob?.data ?? {})).toEqual(["executionId"]);
+      await queue.add(WORKFLOW_EXECUTION_JOB_NAME, { executionId: accepted.executionId }, {
+        jobId: duplicateJobId,
+        removeOnComplete: false,
+      });
+
+      const { createWorker } = await import("../../worker/src/worker.js");
+      const logger = {
+        child: () => logger,
+        info: () => undefined,
+        warn: () => undefined,
+        error: () => undefined,
+        debug: () => undefined,
+        trace: () => undefined,
+        fatal: () => undefined,
+        flush: () => undefined,
+      };
+      worker = createWorker({ connection: redis, logger: logger as never, concurrency: 2 });
+      await worker.waitUntilReady();
+
+      const deadline = Date.now() + 15_000;
+      let completed: { status: string; startedAt: Date | null; finishedAt: Date | null; publishedVersionId: string } | null = null;
+      while (Date.now() < deadline) {
+        completed = await db.workflowExecution.findUnique({
+          where: { id: accepted.executionId },
+          select: { status: true, startedAt: true, finishedAt: true, publishedVersionId: true },
+        });
+        const jobs = await Promise.all([queue.getJob(jobId), queue.getJob(duplicateJobId)]);
+        if (completed?.status === "COMPLETED" && (await Promise.all(jobs.map((job) => job?.getState()))).every((state) => state === "completed")) break;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      expect(completed?.status).toBe("COMPLETED");
+      expect(completed?.startedAt).toBeInstanceOf(Date);
+      expect(completed?.finishedAt).toBeInstanceOf(Date);
+      expect(completed?.publishedVersionId).toBe(originalActiveId);
+      const snapshotAfterExecution = await db.workflowPublished.findUnique({ where: { id: originalActiveId } });
+      expect(JSON.stringify(snapshotAfterExecution?.content)).toBe(JSON.stringify(capturedSnapshot));
+
+      const unsupportedWorkflowId = await createWorkflow(jar, "Unsupported Execution");
+      const unsupportedSnapshot = await db.workflowPublished.create({
+        data: {
+          workflowId: unsupportedWorkflowId,
+          version: 1,
+          publishedBy: account.userId,
+          content: {
+            schemaVersion: 1,
+            nodes: [{ ...manualTrigger, id: "unsupported", type: "httpRequest", data: { ...manualTrigger.data, kind: "httpRequest" } }],
+            edges: [],
+          } as never,
+        },
+      });
+      await db.workflow.update({ where: { id: unsupportedWorkflowId }, data: { activeVersionId: unsupportedSnapshot.id } });
+      const failedEnqueue = await jarFetch(jar, `/api/workflows/${unsupportedWorkflowId}/executions`, { method: "POST" });
+      expect(failedEnqueue.status).toBe(202);
+      const failedAccepted = await failedEnqueue.json() as { executionId: string };
+      const failureDeadline = Date.now() + 10_000;
+      let failed = await db.workflowExecution.findUnique({ where: { id: failedAccepted.executionId } });
+      while (failed?.status !== "FAILED" && Date.now() < failureDeadline) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        failed = await db.workflowExecution.findUnique({ where: { id: failedAccepted.executionId } });
+      }
+      expect(failed?.status).toBe("FAILED");
+      expect(failed?.errorCode).toBe("UNSUPPORTED_NODE");
+      expect(failed?.finishedAt).toBeInstanceOf(Date);
+    } finally {
+      await worker?.close();
+      for (const id of [jobId, duplicateJobId]) {
+        const job = await queue.getJob(id);
+        if (job) await job.remove();
+      }
+      await queue.close();
+      redis.disconnect();
+    }
   });
 });

@@ -5,7 +5,7 @@ import { resolveProcessor } from "../src/processors/index.js";
 
 describe("worker env validation", () => {
   it("applies concurrency and log level defaults", () => {
-    const env = validateWorkerEnv({ REDIS_URL: "redis://localhost:6379" });
+    const env = validateWorkerEnv({ REDIS_URL: "redis://localhost:6379", DATABASE_URL: "postgresql://user:pass@localhost:5432/app" });
     expect(env.WORKER_CONCURRENCY).toBe(5);
     expect(env.LOG_LEVEL).toBe("info");
     expect(env.NODE_ENV).toBe("development");
@@ -14,6 +14,7 @@ describe("worker env validation", () => {
   it("coerces numeric env strings", () => {
     const env = validateWorkerEnv({
       REDIS_URL: "redis://localhost:6379",
+      DATABASE_URL: "postgresql://user:pass@localhost:5432/app",
       WORKER_CONCURRENCY: "10",
     });
     expect(env.WORKER_CONCURRENCY).toBe(10);
@@ -23,6 +24,10 @@ describe("worker env validation", () => {
     expect(() => validateWorkerEnv({ WORKER_CONCURRENCY: "3" })).toThrow(
       /Invalid worker environment variables/,
     );
+  });
+
+  it("requires DATABASE_URL for persisted workflow execution", () => {
+    expect(() => validateWorkerEnv({ REDIS_URL: "redis://localhost:6379" })).toThrow(/Invalid worker environment variables/);
   });
 
   it("rejects non-numeric concurrency", () => {

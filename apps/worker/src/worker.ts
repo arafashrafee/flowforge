@@ -2,6 +2,7 @@ import { Worker, type JobsOptions, type Processor } from "bullmq";
 import type { Redis as RedisClient } from "ioredis";
 import type { Logger } from "./logger.js";
 import { QUEUE_NAMES } from "./queues.js";
+import { JOB_NAMES } from "./jobs.js";
 import { resolveProcessor, type ProcessorContext } from "./processors/index.js";
 
 /**
@@ -63,12 +64,15 @@ export function createWorker(opts: CreateWorkerOptions): Worker {
       return result;
     } catch (err) {
       const isRetryable = job.attemptsMade + 1 < (job.opts.attempts ?? 1);
+      const errorDetails = job.name === JOB_NAMES.execution
+        ? { errorName: err instanceof Error ? err.name : "UnknownError" }
+        : { err };
       jobLog.error(
         {
           durationMs: Date.now() - startedAt,
           attempt: job.attemptsMade + 1,
           willRetry: isRetryable,
-          err,
+          ...errorDetails,
         },
         "job failed",
       );

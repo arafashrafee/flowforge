@@ -18,6 +18,7 @@ export type Permission =
   | "workflow:read"
   | "workflow:write"
   | "workflow:publish"
+  | "workflow:execute"
   | "workflow:delete";
 
 export const ADMIN_PERMISSIONS: readonly Permission[] = [
@@ -26,6 +27,7 @@ export const ADMIN_PERMISSIONS: readonly Permission[] = [
   "workflow:read",
   "workflow:write",
   "workflow:publish",
+  "workflow:execute",
   "workflow:delete",
 ];
 

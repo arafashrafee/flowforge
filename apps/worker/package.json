@@ -13,6 +13,7 @@
     "smoke": "tsx --env-file=../../.env scripts/smoke.ts"
   },
   "dependencies": {
+    "@flowforge/db": "workspace:*",
     "@flowforge/validation": "workspace:*",
     "bullmq": "5.34.3",
     "ioredis": "5.4.1",
