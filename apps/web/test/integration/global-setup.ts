@@ -2,6 +2,7 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { PrismaClient } from "@flowforge/db";
 
 import "./bootstrap";
+import { ensureTestRuntimeRole } from "./runtime-role";
 
 import {
   ROOT,
@@ -96,6 +97,7 @@ function applyTestMigrations(): void {
 export async function setup(): Promise<void> {
   await ensureTestDatabase();
   applyTestMigrations();
+  await ensureTestRuntimeRole();
 
   child = spawn(
     "pnpm",

@@ -17,6 +17,7 @@
     "test": {
       "dependsOn": ["^build"],
       "passThroughEnv": [
+        "GITHUB_ACTIONS",
         "DATABASE_URL",
         "DATABASE_OWNER_URL",
         "REDIS_URL",
