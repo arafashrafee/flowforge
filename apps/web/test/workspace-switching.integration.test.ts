@@ -1,6 +1,6 @@
 import "./integration/bootstrap";
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 import { testDatabaseUrl } from "./integration/database";
 import { clearAuthRateLimits } from "@/lib/server/rate-limit";
@@ -61,7 +61,6 @@ async function registerAccount(email: string, name = "Integration"): Promise<{ u
     method: "POST",
     headers: {
       "content-type": "application/json",
-      "x-forwarded-for": `workspace-reg-${email}`,
     },
     body: JSON.stringify({ email, password: TEST_PASSWORD, name }),
   });
@@ -74,16 +73,13 @@ async function registerAccount(email: string, name = "Integration"): Promise<{ u
 
 async function login(email: string): Promise<CookieJar> {
   const jar = new CookieJar();
-  const csrfResponse = await jarFetch(jar, "/api/auth/csrf", {
-    headers: { "x-forwarded-for": `workspace-login-${email}` },
-  });
+  const csrfResponse = await jarFetch(jar, "/api/auth/csrf");
   const csrfBody = (await csrfResponse.json()) as { csrfToken: string };
   const form = new URLSearchParams({ csrfToken: csrfBody.csrfToken, email, password: TEST_PASSWORD });
   const response = await jarFetch(jar, "/api/auth/callback/credentials", {
     method: "POST",
     headers: {
       "content-type": "application/x-www-form-urlencoded",
-      "x-forwarded-for": `workspace-login-${email}`,
     },
     body: form.toString(),
   });
@@ -106,7 +102,7 @@ async function signOut(jar: CookieJar): Promise<void> {
   });
 }
 
-beforeAll(async () => {
+beforeEach(async () => {
   await flush();
 });
 
@@ -195,7 +191,7 @@ describe("multi-workspace context", () => {
 
     const missingOrg = await sendRequest("/api/auth/register", {
       method: "POST",
-      headers: { "content-type": "application/json", "x-forwarded-for": "workspace-create-other" },
+      headers: { "content-type": "application/json" },
       body: JSON.stringify({
         email: unknownOrganization,
         password: TEST_PASSWORD,

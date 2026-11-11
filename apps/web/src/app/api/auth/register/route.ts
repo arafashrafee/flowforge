@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 
 import { registerUser } from "@/lib/server/auth-service";
+import { getRequestClientIp } from "@/lib/server/client-ip.mjs";
 import {
-  clientIpFromHeader,
   consumeRateLimit,
   rateLimitedResponse,
 } from "@/lib/server/rate-limit";
@@ -21,6 +21,7 @@ import { registerSchema, zodFieldErrors } from "@/lib/validation";
  *  - 400 — validation failures (field-level messages) or wrong content type
  *  - 409 — email already registered (unique-user enforcement)
  *  - 429 — registration rate limit (5 per 10 minutes per IP), Retry-After
+ *  - 503 — rate limiter unavailable
  *  - 500 — unexpected failure
  */
 export async function POST(request: Request): Promise<Response> {
@@ -32,12 +33,9 @@ export async function POST(request: Request): Promise<Response> {
     );
   }
 
-  const ip = clientIpFromHeader(
-    request.headers.get("x-forwarded-for"),
-    request.headers.get("x-real-ip"),
-  );
-  const { allowed, retryAfterSeconds } = await consumeRateLimit("register", ip);
-  if (!allowed) return rateLimitedResponse(retryAfterSeconds);
+  const ip = getRequestClientIp();
+  const { allowed, retryAfterSeconds, unavailable } = await consumeRateLimit("register", ip);
+  if (!allowed) return rateLimitedResponse(retryAfterSeconds, unavailable);
 
   let body: unknown;
   try {

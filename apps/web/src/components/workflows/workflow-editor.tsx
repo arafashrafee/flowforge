@@ -54,7 +54,9 @@ export const workflowNodeConfigSchemas = {
   httpRequest: z.object({
     kind: z.literal("httpRequest"),
     method: z.enum(httpMethods),
-    url: z.string().trim().min(1).max(2048).url("Enter a valid HTTP(S) URL."),
+    url: z.string().trim().min(1).max(2048)
+      .url("Enter a valid HTTP(S) URL.")
+      .regex(/^https?:\/\//i, "Enter a valid HTTP(S) URL."),
     headers: z.array(
       z.object({
         key: z.string().trim().max(120),
@@ -183,7 +185,6 @@ type GraphState = {
 function cloneNode(node: Node<WorkflowEditorNodeData>): Node<WorkflowEditorNodeData> {
   return {
     ...node,
-    selected: false,
     data: {
       ...node.data,
       config: JSON.parse(JSON.stringify(node.data.config)) as WorkflowNodeConfig,
@@ -192,7 +193,7 @@ function cloneNode(node: Node<WorkflowEditorNodeData>): Node<WorkflowEditorNodeD
 }
 
 function cloneEdge(edge: Edge): Edge {
-  return { ...edge, selected: false };
+  return { ...edge };
 }
 
 function cloneGraph(nodes: Node<WorkflowEditorNodeData>[], edges: Edge[]): GraphState {
@@ -223,7 +224,6 @@ function sameGraph(a: GraphState, b: GraphState): boolean {
       edge.target === other.target &&
       edge.sourceHandle === other.sourceHandle &&
       edge.targetHandle === other.targetHandle &&
-      edge.selected === other.selected &&
       edge.animated === other.animated
     );
   });
@@ -244,7 +244,7 @@ function WorkflowCard({ data, selected, validationSeverity }: {
   return (
     <div
       className={cn(
-        "min-w-[190px] rounded-2xl border bg-card/95 p-3 text-card-foreground shadow-panel transition-colors",
+        "w-[190px] rounded-2xl border bg-card/95 p-3 text-card-foreground shadow-panel transition-colors",
         "border-border hover:border-accent/70",
         validationSeverity === "error" && "border-destructive/80 bg-destructive/5",
         validationSeverity === "warning" && "border-amber-500/70 bg-amber-500/5",
@@ -485,7 +485,7 @@ function WorkflowEditorInner() {
     (event: React.DragEvent<HTMLDivElement>) => {
       event.preventDefault();
       const rawKind = event.dataTransfer.getData("application/reactflow");
-      if (!(rawKind in NODE_METADATA)) return;
+      if (!Object.hasOwn(NODE_METADATA, rawKind)) return;
       const kind = rawKind as WorkflowNodeType;
       const position = screenToFlowPosition({ x: event.clientX, y: event.clientY });
       const node = createNode(kind);

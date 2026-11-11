@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DemoBadge, PageHeader } from "@/components/page-bits";
@@ -11,14 +12,15 @@ export default function WorkflowsPage() {
     <div>
       <PageHeader
         title="Workflows"
-        description="Search, filter, and sort the demo fixture set. Building and publishing workflows is not part of this phase."
+        description="Browse the demo workflows or build a graph in the visual editor."
         actions={
           <>
             <DemoBadge />
-            {/* Honest disabled action — real creation arrives in Phase 0.4C+ */}
-            <Button variant="primary" disabled title="Available in an upcoming phase">
-              <Plus aria-hidden />
-              New workflow
+            <Button asChild variant="primary">
+              <Link href="/workflows/new">
+                <Plus aria-hidden />
+                Open editor
+              </Link>
             </Button>
           </>
         }
@@ -27,8 +29,7 @@ export default function WorkflowsPage() {
       <WorkflowsTable workflows={DEMO_WORKFLOWS} />
 
       <p className="mt-6 text-xs text-muted-foreground">
-        {DEMO_WORKFLOWS.length} fixture workflows · persisted workflows, live
-        status filters, and the editor arrive with real data wiring.
+        {DEMO_WORKFLOWS.length} demo workflows. Editor changes stay in the current tab.
       </p>
     </div>
   );

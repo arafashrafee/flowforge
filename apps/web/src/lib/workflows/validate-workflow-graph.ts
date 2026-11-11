@@ -227,8 +227,8 @@ export function validateWorkflowGraph(
   }
 
   for (const node of typedNodes) {
-    const schema = workflowNodeConfigSchemas[node.data?.kind];
-    if (!schema) {
+    const kind = node.data?.kind;
+    if (!Object.hasOwn(workflowNodeConfigSchemas, kind)) {
       issues.push({
         code: "unknown-node-type",
         severity: "error",
@@ -238,7 +238,7 @@ export function validateWorkflowGraph(
       continue;
     }
 
-    const result = schema.safeParse(node.data?.config);
+    const result = workflowNodeConfigSchemas[kind].safeParse(node.data?.config);
     if (!result.success) {
       issues.push({
         code: "invalid-configuration",

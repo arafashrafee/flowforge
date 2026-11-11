@@ -1,6 +1,6 @@
 import "./integration/bootstrap";
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 import { testDatabaseUrl } from "./integration/database";
 import { clearAuthRateLimits } from "@/lib/server/rate-limit";
@@ -61,7 +61,6 @@ async function registerAccount(email: string): Promise<{ userId: string; organiz
     method: "POST",
     headers: {
       "content-type": "application/json",
-      "x-forwarded-for": `editor-reg-${email}`,
     },
     body: JSON.stringify({ email, password: TEST_PASSWORD, name: "Integration" }),
   });
@@ -74,16 +73,13 @@ async function registerAccount(email: string): Promise<{ userId: string; organiz
 
 async function login(email: string): Promise<CookieJar> {
   const jar = new CookieJar();
-  const csrfResponse = await jarFetch(jar, "/api/auth/csrf", {
-    headers: { "x-forwarded-for": `editor-login-${email}` },
-  });
+  const csrfResponse = await jarFetch(jar, "/api/auth/csrf");
   const csrfBody = (await csrfResponse.json()) as { csrfToken: string };
   const form = new URLSearchParams({ csrfToken: csrfBody.csrfToken, email, password: TEST_PASSWORD });
   const response = await jarFetch(jar, "/api/auth/callback/credentials", {
     method: "POST",
     headers: {
       "content-type": "application/x-www-form-urlencoded",
-      "x-forwarded-for": `editor-login-${email}`,
     },
     body: form.toString(),
   });
@@ -92,7 +88,7 @@ async function login(email: string): Promise<CookieJar> {
 }
 
 
-beforeAll(async () => {
+beforeEach(async () => {
   await flush();
 });
 
@@ -107,6 +103,9 @@ describe("workflow editor route", () => {
     const response = await sendRequest("/workflows/new");
     expect(response.status).toBeGreaterThanOrEqual(300);
     expect(response.status).toBeLessThan(400);
+    const location = new URL(response.headers.get("location") ?? "", BASE_URL);
+    expect(location.pathname).toBe("/login");
+    expect(location.searchParams.get("from")).toBe("/workflows/new");
   });
 
   it("renders for an authorized member", async () => {
@@ -114,10 +113,30 @@ describe("workflow editor route", () => {
     await registerAccount(email);
     const jar = await login(email);
 
+    const workflows = await jarFetch(jar, "/workflows");
+    expect(workflows.status).toBe(200);
+    expect(await workflows.text()).toContain('href="/workflows/new"');
+
     const response = await jarFetch(jar, "/workflows/new");
     expect(response.status).toBe(200);
     const html = await response.text();
     expect(html).toContain("Visual canvas");
     expect(html).toContain("Workflow editor");
+  });
+
+  it("denies editor access after membership revocation", async () => {
+    const email = randomEmail("editor-revoked");
+    const account = await registerAccount(email);
+    const jar = await login(email);
+    expect(jar.has("authjs.session-token")).toBe(true);
+
+    await db.organizationMember.delete({
+      where: { userId_organizationId: { organizationId: account.organizationId, userId: account.userId } },
+    });
+
+    const response = await jarFetch(jar, "/workflows/new");
+    const html = await response.text();
+    expect(html).toContain("NEXT_REDIRECT;replace;/login;307;");
+    expect(html).not.toContain("Visual canvas");
   });
 });

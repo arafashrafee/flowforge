@@ -1,15 +1,12 @@
 "use server";
 
 import { AuthError } from "next-auth";
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { signIn, signOut } from "@/auth";
 import { registerUser } from "@/lib/server/auth-service";
-import {
-  clientIpFromHeader,
-  consumeRateLimit,
-} from "@/lib/server/rate-limit";
+import { getRequestClientIp } from "@/lib/server/client-ip.mjs";
+import { AUTH_LIMIT_UNAVAILABLE, consumeRateLimit } from "@/lib/server/rate-limit";
 import {
   loginSchema,
   parseSafeRedirect,
@@ -38,15 +35,6 @@ const TOO_MANY_ATTEMPTS =
 const GENERIC_REGISTER_ERROR =
   "We could not create your account. Please review the form and try again.";
 
-function clientIp(
-  headerList: Awaited<ReturnType<typeof headers>>,
-): string {
-  return clientIpFromHeader(
-    headerList.get("x-forwarded-for"),
-    headerList.get("x-real-ip"),
-  );
-}
-
 export async function logInAction(
   _state: AuthFormState,
   formData: FormData,
@@ -61,14 +49,13 @@ export async function logInAction(
 
   const target = parseSafeRedirect(formData.get("from"));
 
-  const headerList = await headers();
-  const ip = clientIp(headerList);
+  const ipLimit = await consumeRateLimit("loginIp", getRequestClientIp());
+  if (!ipLimit.allowed) return { error: ipLimit.unavailable ? AUTH_LIMIT_UNAVAILABLE : TOO_MANY_ATTEMPTS };
 
   const emailLimit = await consumeRateLimit("loginEmail", parsed.data.email);
-  if (!emailLimit.allowed) return { error: TOO_MANY_ATTEMPTS };
-
-  const ipLimit = await consumeRateLimit("loginIp", ip);
-  if (!ipLimit.allowed) return { error: TOO_MANY_ATTEMPTS };
+  if (!emailLimit.allowed) {
+    return { error: emailLimit.unavailable ? AUTH_LIMIT_UNAVAILABLE : TOO_MANY_ATTEMPTS };
+  }
 
   try {
     await signIn("credentials", {
@@ -103,10 +90,12 @@ export async function signUpAction(
     return { fieldErrors: zodFieldErrors(parsed.error) };
   }
 
-  const ipLimit = await consumeRateLimit("register", clientIp(await headers()));
+  const ipLimit = await consumeRateLimit("register", getRequestClientIp());
   if (!ipLimit.allowed) {
     return {
-      error: "Too many signups from this network. Please try again later.",
+      error: ipLimit.unavailable
+        ? AUTH_LIMIT_UNAVAILABLE
+        : "Too many signups from this network. Please try again later.",
     };
   }
 
