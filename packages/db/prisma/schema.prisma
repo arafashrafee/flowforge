@@ -118,6 +118,7 @@ model WorkflowDraft {
   workflow   Workflow @relation(fields: [workflowId], references: [id])
 
   content   Json
+  revision  Int    @default(1)
   updatedBy String
   user      User   @relation("UserDrafts", fields: [updatedBy], references: [id])
 
@@ -137,4 +138,7 @@ model WorkflowPublished {
   publishedAt DateTime @default(now())
 
   activeWorkflow Workflow? @relation("ActiveVersion")
+
+  @@unique([workflowId, version])
+  @@index([workflowId, publishedAt])
 }

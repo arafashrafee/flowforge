@@ -1,0 +1,175 @@
+import { z } from "@flowforge/validation";
+
+export const WORKFLOW_DRAFT_SCHEMA_VERSION = 1;
+
+export type WorkflowNodeType = z.infer<typeof workflowNodeTypeSchema>;
+
+export const workflowNodeTypeSchema = z.enum([
+  "manualTrigger",
+  "httpRequest",
+  "condition",
+  "delay",
+]);
+
+const httpMethods = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
+const conditionOperators = ["equals", "not_equals", "greater_than", "less_than", "contains"] as const;
+const delayUnits = ["seconds", "minutes", "hours"] as const;
+
+export const manualTriggerConfigSchema = z.object({
+  kind: z.literal("manualTrigger"),
+  label: z.string().trim().min(1).max(80),
+  description: z.string().trim().max(240),
+});
+
+export const httpRequestConfigSchema = z.object({
+  kind: z.literal("httpRequest"),
+  method: z.enum(httpMethods),
+  url: z.string().trim().min(1).max(2048)
+    .url("Enter a valid HTTP(S) URL.")
+    .regex(/^https?:\/\//i, "Enter a valid HTTP(S) URL."),
+  headers: z.array(
+    z.object({
+      key: z.string().trim().max(120),
+      value: z.string().trim().max(1000),
+    }),
+  ).max(50),
+  body: z.string().max(8000),
+});
+
+export const conditionConfigSchema = z.object({
+  kind: z.literal("condition"),
+  field: z.string().trim().min(1).max(120),
+  operator: z.enum(conditionOperators),
+  value: z.string().trim().max(500),
+});
+
+export const delayConfigSchema = z.object({
+  kind: z.literal("delay"),
+  amount: z.coerce.number().finite().gt(0).max(86400),
+  unit: z.enum(delayUnits),
+});
+
+export const workflowNodeConfigSchema = z.discriminatedUnion("kind", [
+  manualTriggerConfigSchema,
+  httpRequestConfigSchema,
+  conditionConfigSchema,
+  delayConfigSchema,
+]);
+
+export type WorkflowNodeConfig = z.infer<typeof workflowNodeConfigSchema>;
+
+export const workflowNodeConfigSchemas = {
+  manualTrigger: manualTriggerConfigSchema,
+  httpRequest: httpRequestConfigSchema,
+  condition: conditionConfigSchema,
+  delay: delayConfigSchema,
+} as const;
+
+export const workflowDraftNodeSchema = z
+  .object({
+    id: z.string().trim().min(1).max(128),
+    type: workflowNodeTypeSchema,
+    position: z
+      .object({
+        x: z.number().finite(),
+        y: z.number().finite(),
+      })
+      .strict(),
+    data: z
+      .object({
+        kind: workflowNodeTypeSchema,
+        label: z.string().trim().min(1).max(80),
+        description: z.string().trim().max(240),
+        config: workflowNodeConfigSchema,
+      })
+      .strict(),
+  })
+  .strict()
+  .superRefine((node, ctx) => {
+    if (node.type !== node.data.kind) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Node type must match its configuration kind.",
+        path: ["type"],
+      });
+    }
+    if (node.data.kind !== node.data.config.kind) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Node configuration does not match its kind.",
+        path: ["data", "config", "kind"],
+      });
+    }
+  });
+
+export const workflowDraftEdgeSchema = z
+  .object({
+    id: z.string().trim().min(1).max(128),
+    source: z.string().trim().min(1).max(128),
+    target: z.string().trim().min(1).max(128),
+    sourceHandle: z.string().trim().max(128).nullable().optional(),
+    targetHandle: z.string().trim().max(128).nullable().optional(),
+  })
+  .strict();
+
+export const workflowDraftContentSchema = z
+  .object({
+    schemaVersion: z.literal(WORKFLOW_DRAFT_SCHEMA_VERSION),
+    nodes: z.array(workflowDraftNodeSchema).max(200),
+    edges: z.array(workflowDraftEdgeSchema).max(500),
+  })
+  .strict()
+  .superRefine((content, ctx) => {
+    const nodeIds = new Set(content.nodes.map((node) => node.id));
+    if (nodeIds.size !== content.nodes.length) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Workflow node IDs must be unique.",
+        path: ["nodes"],
+      });
+    }
+
+    const edgeIds = content.edges.map((edge) => edge.id);
+    if (new Set(edgeIds).size !== edgeIds.length) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Workflow edge IDs must be unique.",
+        path: ["edges"],
+      });
+    }
+
+    for (const edge of content.edges) {
+      if (!nodeIds.has(edge.source)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `Edge ${edge.id} references an unknown source node.`,
+          path: ["edges"],
+        });
+      }
+      if (!nodeIds.has(edge.target)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `Edge ${edge.id} references an unknown target node.`,
+          path: ["edges"],
+        });
+      }
+    }
+  });
+
+export type WorkflowEditorNodeData = {
+  kind: WorkflowNodeType;
+  label: string;
+  description: string;
+  config: WorkflowNodeConfig;
+};
+
+export type WorkflowDraftContent = z.infer<typeof workflowDraftContentSchema>;
+
+export const workflowDraftPayloadSchema = z
+  .object({
+    name: z.string().trim().min(1).max(120).optional(),
+    description: z.string().trim().max(500).optional().nullable(),
+    revision: z.number().int().positive().optional(),
+    draft: workflowDraftContentSchema.optional(),
+  })
+  .strict();

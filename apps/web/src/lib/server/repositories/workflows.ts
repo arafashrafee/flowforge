@@ -1,9 +1,16 @@
-import { db, type Workflow } from "@flowforge/db";
+import { db, Prisma, type Workflow, type WorkflowDraft, type WorkflowPublished } from "@flowforge/db";
 
 export type WorkflowInput = {
   name: string;
   description?: string | null;
 };
+
+export type WorkflowWithDraft = Workflow & { draft: WorkflowDraft | null };
+
+export type WorkflowDraftSaveResult =
+  | { ok: true; workflow: WorkflowWithDraft; draft: WorkflowDraft }
+  | { ok: false; reason: "not_found" }
+  | { ok: false; reason: "conflict"; currentRevision: number };
 
 /**
  * Organization-scoped workflow data access. Every function requires the
@@ -14,32 +21,64 @@ export type WorkflowInput = {
 
 export async function listWorkflowsForOrganization(
   organizationId: string,
-): Promise<Workflow[]> {
+): Promise<WorkflowWithDraft[]> {
   return db.workflow.findMany({
     where: { organizationId },
     orderBy: [{ updatedAt: "desc" }],
+    include: { draft: true },
   });
 }
 
 export async function findWorkflowForOrganization(
   organizationId: string,
   workflowId: string,
-): Promise<Workflow | null> {
+): Promise<WorkflowWithDraft | null> {
   return db.workflow.findFirst({
     where: { id: workflowId, organizationId },
+    include: { draft: true },
   });
 }
 
 export async function createWorkflowForOrganization(
   organizationId: string,
   input: WorkflowInput,
-): Promise<Workflow> {
-  return db.workflow.create({
+): Promise<WorkflowWithDraft> {
+  const workflow = await db.workflow.create({
     data: {
       organizationId,
       name: input.name,
       description: input.description ?? null,
     },
+    include: { draft: true },
+  });
+  return workflow;
+}
+
+export async function createWorkflowWithDraftForOrganization(
+  organizationId: string,
+  input: WorkflowInput,
+  updatedBy: string,
+  draftContent: unknown,
+): Promise<WorkflowWithDraft> {
+  return db.$transaction(async (tx) => {
+    const workflow = await tx.workflow.create({
+      data: {
+        organizationId,
+        name: input.name,
+        description: input.description ?? null,
+      },
+    });
+
+    const draft = await tx.workflowDraft.create({
+      data: {
+        workflowId: workflow.id,
+        content: draftContent as never,
+        revision: 1,
+        updatedBy,
+      },
+    });
+
+    return { ...workflow, draft };
   });
 }
 
@@ -47,7 +86,7 @@ export async function updateWorkflowForOrganization(
   organizationId: string,
   workflowId: string,
   input: Partial<WorkflowInput>,
-): Promise<Workflow | null> {
+): Promise<WorkflowWithDraft | null> {
   const count = await db.workflow.updateMany({
     where: { id: workflowId, organizationId },
     data: {
@@ -60,6 +99,7 @@ export async function updateWorkflowForOrganization(
   if (count.count === 0) return null;
   return db.workflow.findFirst({
     where: { id: workflowId, organizationId },
+    include: { draft: true },
   });
 }
 
@@ -71,4 +111,242 @@ export async function deleteWorkflowForOrganization(
     where: { id: workflowId, organizationId },
   });
   return count.count > 0;
+}
+
+export type SaveWorkflowDraftInput = {
+  name?: string;
+  description?: string | null;
+  draft?: unknown;
+  revision?: number;
+};
+
+export async function saveWorkflowDraft(
+  organizationId: string,
+  workflowId: string,
+  input: SaveWorkflowDraftInput,
+  updatedBy: string,
+): Promise<
+  | { ok: true; workflow: WorkflowWithDraft; draft: WorkflowDraft | null }
+  | { ok: false; reason: "not_found" }
+  | { ok: false; reason: "conflict"; currentRevision: number }
+> {
+  return db.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${workflowId})::bigint)`;
+
+    const workflow = await tx.workflow.findFirst({
+      where: { id: workflowId, organizationId },
+    });
+    if (!workflow) return { ok: false, reason: "not_found" };
+
+    let existing: WorkflowDraft | null = null;
+    try {
+      existing = await tx.workflowDraft.findUnique({
+        where: { workflowId },
+      });
+    } catch {
+      existing = null;
+    }
+
+    if (
+      input.revision !== undefined &&
+      existing &&
+      existing.revision !== input.revision
+    ) {
+      return { ok: false, reason: "conflict", currentRevision: existing.revision };
+    }
+
+    const nextWorkflow = await tx.workflow.update({
+      where: { id: workflowId },
+      data: {
+        ...(input.name !== undefined ? { name: input.name } : {}),
+        ...(input.description !== undefined
+          ? { description: input.description ?? null }
+          : {}),
+        updatedAt: new Date(),
+      },
+    });
+
+    let draft = existing;
+    if (input.draft !== undefined) {
+      const nextRevision = (existing?.revision ?? 0) + 1;
+      draft = await tx.workflowDraft.upsert({
+        where: { workflowId },
+        create: {
+          workflowId,
+          content: input.draft as never,
+          revision: 1,
+          updatedBy,
+        },
+        update: {
+          content: input.draft as never,
+          revision: nextRevision,
+          updatedBy,
+        },
+      });
+    }
+
+    return {
+      ok: true,
+      workflow: { ...nextWorkflow, draft },
+      draft: draft ?? null,
+    };
+  });
+}
+
+export type PublishWorkflowResult =
+  | {
+      ok: true;
+      version: number;
+      publishedVersionId: string;
+      publishedAt: Date;
+    }
+  | { ok: false; reason: "not_found" }
+  | { ok: false; reason: "conflict"; currentRevision?: number }
+  | { ok: false; reason: "invalid" };
+
+export async function listWorkflowVersions(
+  organizationId: string,
+  workflowId: string,
+): Promise<unknown[] | null> {
+  const workflow = await db.workflow.findFirst({
+    where: { id: workflowId, organizationId },
+    select: { id: true },
+  });
+  if (!workflow) return null;
+
+  return db.workflowPublished.findMany({
+    where: { workflowId },
+    orderBy: { version: "desc" },
+    select: {
+      id: true,
+      workflowId: true,
+      version: true,
+      publishedBy: true,
+      publishedAt: true,
+      user: { select: { id: true, name: true, email: true } },
+    },
+  });
+}
+
+export async function findWorkflowVersion(
+  organizationId: string,
+  workflowId: string,
+  version: number,
+): Promise<unknown | null> {
+  const workflow = await db.workflow.findFirst({
+    where: { id: workflowId, organizationId },
+    select: { id: true },
+  });
+  if (!workflow) return null;
+
+  return db.workflowPublished.findUnique({
+    where: {
+      workflowId_version: { workflowId, version },
+    },
+  });
+}
+
+export async function publishWorkflowVersion(
+  organizationId: string,
+  workflowId: string,
+  expectedRevision: number | undefined,
+  publishingUserId: string,
+): Promise<PublishWorkflowResult> {
+  const maxSerializationRetries = 3;
+  for (let attempt = 0; attempt < maxSerializationRetries; attempt += 1) {
+    try {
+      return await db.$transaction(
+        async (tx) => {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${workflowId})::bigint)`;
+
+          const workflow = await tx.workflow.findFirst({
+            where: { id: workflowId, organizationId },
+          });
+          if (!workflow) return { ok: false, reason: "not_found" };
+
+          const draft = await tx.workflowDraft.findUnique({
+            where: { workflowId },
+          });
+
+          if (expectedRevision !== undefined && draft?.revision !== expectedRevision) {
+            return {
+              ok: false,
+              reason: "conflict",
+              currentRevision: draft?.revision ?? 0,
+            };
+          }
+
+          if (!draft?.content) {
+            return { ok: false, reason: "invalid" };
+          }
+
+          const { workflowDraftContentSchema } = await import("@/lib/workflows/draft-schema");
+          const { validateWorkflowGraph } = await import("@/lib/workflows/validate-workflow-graph");
+          let content: (typeof workflowDraftContentSchema)["_output"];
+          try {
+            content = workflowDraftContentSchema.parse(draft.content);
+          } catch {
+            return { ok: false, reason: "invalid" };
+          }
+
+          if (content.nodes.length === 0) return { ok: false, reason: "invalid" };
+
+          const graph = validateWorkflowGraph(content.nodes as never, content.edges as never);
+          const blockingIssues = graph.filter(
+            (issue) => issue.severity === "error" || issue.severity === "warning",
+          );
+          if (blockingIssues.length > 0) return { ok: false, reason: "invalid" };
+
+          const latest = await tx.workflowPublished.findFirst({
+            where: { workflowId },
+            orderBy: { version: "desc" },
+            select: { version: true },
+          });
+          const nextVersion = (latest?.version ?? 0) + 1;
+
+          let published: WorkflowPublished;
+          try {
+            published = await tx.workflowPublished.create({
+              data: {
+                workflowId,
+                version: nextVersion,
+                content: content as never,
+                publishedBy: publishingUserId,
+              },
+            });
+          } catch (error) {
+            if (
+              error instanceof Prisma.PrismaClientKnownRequestError &&
+              error.code === "P2002"
+            ) {
+              return { ok: false, reason: "conflict", currentRevision: draft.revision };
+            }
+            throw error;
+          }
+
+          await tx.workflow.update({
+            where: { id: workflowId },
+            data: {
+              activeVersionId: published.id,
+              updatedAt: new Date(),
+            },
+          });
+
+          return {
+            ok: true,
+            version: published.version,
+            publishedVersionId: published.id,
+            publishedAt: published.publishedAt,
+          };
+        },
+        { isolationLevel: "Serializable" },
+      );
+    } catch (error) {
+      const retryable =
+        error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034";
+      if (!retryable || attempt === maxSerializationRetries - 1) throw error;
+    }
+  }
+
+  throw new Error("Serializable workflow publish retry loop exhausted.");
 }
