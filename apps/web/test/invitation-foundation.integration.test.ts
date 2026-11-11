@@ -1,6 +1,6 @@
 import "./integration/bootstrap";
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 import { testDatabaseUrl } from "./integration/database";
 import { clearAuthRateLimits } from "@/lib/server/rate-limit";
@@ -61,7 +61,6 @@ async function registerAccount(email: string): Promise<{ userId: string; organiz
     method: "POST",
     headers: {
       "content-type": "application/json",
-      "x-forwarded-for": `invite-reg-${email}`,
     },
     body: JSON.stringify({ email, password: TEST_PASSWORD, name: "Integration" }),
   });
@@ -91,16 +90,13 @@ async function attachAccountToOrganization(
 
 async function login(email: string): Promise<CookieJar> {
   const jar = new CookieJar();
-  const csrfResponse = await jarFetch(jar, "/api/auth/csrf", {
-    headers: { "x-forwarded-for": `invite-login-${email}` },
-  });
+  const csrfResponse = await jarFetch(jar, "/api/auth/csrf");
   const csrfBody = (await csrfResponse.json()) as { csrfToken: string };
   const form = new URLSearchParams({ csrfToken: csrfBody.csrfToken, email, password: TEST_PASSWORD });
   const response = await jarFetch(jar, "/api/auth/callback/credentials", {
     method: "POST",
     headers: {
       "content-type": "application/x-www-form-urlencoded",
-      "x-forwarded-for": `invite-login-${email}`,
     },
     body: form.toString(),
   });
@@ -108,7 +104,7 @@ async function login(email: string): Promise<CookieJar> {
   return jar;
 }
 
-beforeAll(async () => {
+beforeEach(async () => {
   await flush();
 });
 

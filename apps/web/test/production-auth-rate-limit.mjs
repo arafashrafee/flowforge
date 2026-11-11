@@ -10,9 +10,8 @@ const ipv4 = { host: "127.0.0.1", localAddress: "127.0.0.1" };
 const ipv6 = { host: "::1", localAddress: "::1" };
 const clientIpHeader = "x-flowforge-client-ip";
 
-function send(port, client, path, payload, attempt = 1) {
-  const register = path.endsWith("/register");
-  const body = payload && (register ? JSON.stringify(payload) : new URLSearchParams(payload).toString());
+function send(port, client, path, payload, attempt = 1, json = path.endsWith("/register")) {
+  const body = payload && (json ? JSON.stringify(payload) : new URLSearchParams(payload).toString());
   return new Promise((resolve, reject) => {
     const req = request({
       ...client,
@@ -21,7 +20,7 @@ function send(port, client, path, payload, attempt = 1) {
       method: body ? "POST" : "GET",
       headers: {
         ...(body && {
-          "content-type": register ? "application/json" : "application/x-www-form-urlencoded",
+          "content-type": json ? "application/json" : "application/x-www-form-urlencoded",
         }),
         "x-forwarded-for": `203.0.113.${attempt}, 198.51.100.${attempt}`,
         "x-real-ip": `198.51.100.${attempt}`,
@@ -123,9 +122,23 @@ async function verifyClientIsolation(port, client, otherClient, testId) {
   assert.ok(status >= 200 && status < 500 && status !== 429, `unexpected auth status: ${status}`);
 }
 
+async function verifyCredentialEncodings(port, client) {
+  const path = "/api/auth/callback/credentials";
+  const email = "email-budget@rate-limit.test";
+  for (let attempt = 1; attempt <= 5; attempt++) {
+    assert.equal(await send(port, client, path, { email }, attempt), 302);
+  }
+  const repeated = [["email", "decoy@rate-limit.test"], ["email", email]];
+  assert.deepEqual([
+    await send(port, client, path, repeated, 6),
+    await send(port, client, path, { email }, 7, true),
+  ], [429, 429]);
+}
+
 test("production rate limits ignore forged headers and isolate direct clients", async (t) => {
   await startApp(t, false);
   await verifyClientIsolation(originPort, ipv4, ipv6, "direct");
+  await verifyCredentialEncodings(originPort, ipv6);
 });
 
 test("production rate limits isolate proxied clients and reject direct spoofing", async (t) => {

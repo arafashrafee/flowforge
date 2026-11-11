@@ -2,10 +2,22 @@ import type { NextRequest } from "next/server";
 
 import { handlers } from "@/auth";
 import { getRequestClientIp } from "@/lib/server/client-ip.mjs";
-import {
-  consumeRateLimit,
-  rateLimitedResponse,
-} from "@/lib/server/rate-limit";
+import { consumeRateLimit, rateLimitedResponse } from "@/lib/server/rate-limit";
+
+async function credentialEmail(request: Request): Promise<unknown> {
+  const contentType = request.headers.get("content-type") ?? "";
+  // Match Auth.js: JSON takes precedence and duplicate form fields are last-wins.
+  try {
+    if (contentType.includes("application/json")) {
+      const body: unknown = await request.json();
+      if (body && typeof body === "object" && "email" in body) return body.email;
+    } else if (contentType.includes("application/x-www-form-urlencoded")) {
+      return new URLSearchParams(await request.text()).getAll("email").at(-1);
+    }
+  } catch {
+    // Auth.js handles malformed credentials. The request has used its IP quota.
+  }
+}
 
 /**
  * Auth.js catch-all route.
@@ -20,24 +32,19 @@ import {
 export const GET = handlers.GET;
 
 export async function POST(request: NextRequest): Promise<Response> {
-  const ip = getRequestClientIp();
-  const ipLimit = await consumeRateLimit("loginIp", ip);
-  if (!ipLimit.allowed) return rateLimitedResponse(ipLimit.retryAfterSeconds, ipLimit.unavailable);
+  const ipLimit = await consumeRateLimit("loginIp", getRequestClientIp());
+  if (!ipLimit.allowed) {
+    return rateLimitedResponse(ipLimit.retryAfterSeconds, ipLimit.unavailable);
+  }
 
-  if (new URL(request.url).pathname.endsWith("/callback/credentials")) {
-    const contentType = request.headers.get("content-type") ?? "";
-    const isForm =
-      contentType.includes("application/x-www-form-urlencoded") ||
-      contentType.includes("multipart/form-data");
-    if (isForm) {
-      // Clone keeps the original stream intact for Auth.js' handler.
-      const form = await request.clone().formData().catch(() => null);
-      const email = form?.get("email");
-      if (typeof email === "string" && email.length > 0) {
-        const emailLimit = await consumeRateLimit("loginEmail", email.trim().toLowerCase());
-        if (!emailLimit.allowed) {
-          return rateLimitedResponse(emailLimit.retryAfterSeconds, emailLimit.unavailable);
-        }
+  const segments = request.nextUrl.pathname.split("/").filter(Boolean);
+  if (segments.at(-2) === "callback" && segments.at(-1) === "credentials") {
+    // The clone leaves the original request body for Auth.js.
+    const email = await credentialEmail(request.clone());
+    if (typeof email === "string" && email.trim()) {
+      const emailLimit = await consumeRateLimit("loginEmail", email.trim().toLowerCase());
+      if (!emailLimit.allowed) {
+        return rateLimitedResponse(emailLimit.retryAfterSeconds, emailLimit.unavailable);
       }
     }
   }
