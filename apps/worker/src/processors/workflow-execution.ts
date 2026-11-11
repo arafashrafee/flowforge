@@ -1,34 +1,10 @@
 import type { Job } from "bullmq";
 import { db } from "@flowforge/db";
-import { workflowExecutionJobPayloadSchema, z } from "@flowforge/validation";
+import { workflowExecutionJobPayloadSchema } from "@flowforge/validation";
+import { runWorkflowSnapshot, WorkflowRunError } from "./workflow-graph-runner.js";
 
 export const WORKFLOW_EXECUTION_LEASE_MS = 60_000;
 export const MAX_WORKFLOW_PROCESSING_ATTEMPTS = 5;
-
-const manualTriggerSnapshotSchema = z.object({
-  schemaVersion: z.literal(1),
-  nodes: z.array(z.object({
-    id: z.string().min(1),
-    type: z.literal("manualTrigger"),
-    position: z.object({ x: z.number().finite(), y: z.number().finite() }).strict(),
-    data: z.object({
-      kind: z.literal("manualTrigger"),
-      label: z.string().min(1),
-      description: z.string(),
-      config: z.object({
-        kind: z.literal("manualTrigger"),
-        label: z.string().min(1),
-        description: z.string(),
-      }).strict(),
-    }).strict(),
-  }).strict()).length(1),
-  edges: z.array(z.unknown()).length(0),
-}).passthrough();
-
-const snapshotEnvelopeSchema = z.object({
-  nodes: z.array(z.unknown()),
-  edges: z.array(z.unknown()),
-}).passthrough();
 
 export async function failClaimedExecution(
   executionId: string,
@@ -125,7 +101,12 @@ export async function claimWorkflowExecution(
  * future handlers with side effects must be idempotent or externally fenced.
  * This foundation slice has no side effects.
  */
-export async function processWorkflowExecutionJob(job: Job): Promise<{ executionId: string; status: string }> {
+export async function processWorkflowExecutionJob(job: Job): Promise<{
+  executionId: string;
+  status: string;
+  steps?: string[];
+  decisions?: { nodeId: string; branch: "true" | "false" }[];
+}> {
   const payload = workflowExecutionJobPayloadSchema.parse(job.data);
   const claim = await claimWorkflowExecution(payload.executionId);
   if (!claim.claimed) return { executionId: payload.executionId, status: claim.status };
@@ -143,29 +124,22 @@ export async function processWorkflowExecutionJob(job: Job): Promise<{ execution
     return { executionId: payload.executionId, status: failed ? "failed" : "stale" };
   }
 
-  const envelope = snapshotEnvelopeSchema.safeParse(execution.publishedVersion.content);
-  if (!envelope.success) {
-    const failed = await failClaimedExecution(payload.executionId, claim.claimToken, "INVALID_SNAPSHOT", "Published workflow snapshot is invalid.");
-    return { executionId: payload.executionId, status: failed ? "failed" : "stale" };
-  }
-  const snapshot = manualTriggerSnapshotSchema.safeParse(execution.publishedVersion.content);
-  if (!snapshot.success) {
-    const hasUnsupportedNode = envelope.data.nodes.some((node) =>
-      !node || typeof node !== "object" || (node as { type?: unknown }).type !== "manualTrigger",
-    ) || envelope.data.nodes.length !== 1 || envelope.data.edges.length !== 0;
+  let result: ReturnType<typeof runWorkflowSnapshot>;
+  try {
+    result = runWorkflowSnapshot(execution.publishedVersion.content, execution.input);
+  } catch (error) {
+    if (!(error instanceof WorkflowRunError)) throw error;
     const failed = await failClaimedExecution(
       payload.executionId,
       claim.claimToken,
-      hasUnsupportedNode ? "UNSUPPORTED_NODE" : "INVALID_SNAPSHOT",
-      hasUnsupportedNode
-        ? "This workflow contains nodes not supported by the execution engine."
-        : "Published workflow snapshot is invalid.",
+      error.code,
+      error.message,
     );
     return { executionId: payload.executionId, status: failed ? "failed" : "stale" };
   }
 
-  // The trigger itself has no side effects. Never interpret or execute any
-  // user-controlled URL, header, code, or node configuration in this phase.
   const completed = await completeClaimedExecution(payload.executionId, claim.claimToken);
-  return { executionId: payload.executionId, status: completed ? "completed" : "stale" };
+  return completed
+    ? { executionId: payload.executionId, status: "completed", ...result }
+    : { executionId: payload.executionId, status: "stale" };
 }

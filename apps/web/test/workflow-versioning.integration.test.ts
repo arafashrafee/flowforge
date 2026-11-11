@@ -91,7 +91,13 @@ async function login(email: string): Promise<CookieJar> {
   return jar;
 }
 
-async function saveDraft(jar: CookieJar, workflowId: string, nodes: unknown[], revision?: number): Promise<Response> {
+async function saveDraft(
+  jar: CookieJar,
+  workflowId: string,
+  nodes: unknown[],
+  revision?: number,
+  edges: unknown[] = [],
+): Promise<Response> {
   return jarFetch(jar, `/api/workflows/${workflowId}`, {
     method: "PATCH",
     headers: { "content-type": "application/json" },
@@ -99,7 +105,7 @@ async function saveDraft(jar: CookieJar, workflowId: string, nodes: unknown[], r
       draft: {
         schemaVersion: 1,
         nodes,
-        edges: [],
+        edges,
       },
       revision,
     }),
@@ -851,8 +857,18 @@ describe("manual workflow execution", () => {
           publishedBy: account.userId,
           content: {
             schemaVersion: 1,
-            nodes: [{ ...manualTrigger, id: "unsupported", type: "httpRequest", data: { ...manualTrigger.data, kind: "httpRequest" } }],
-            edges: [],
+            nodes: [manualTrigger, {
+              ...manualTrigger,
+              id: "unsupported",
+              type: "httpRequest",
+              data: {
+                kind: "httpRequest",
+                label: "Unsupported HTTP",
+                description: "",
+                config: { kind: "httpRequest", method: "GET", url: "https://example.com", headers: [], body: "" },
+              },
+            }],
+            edges: [{ id: "trigger-to-http", source: manualTrigger.id, target: "unsupported" }],
           } as never,
         },
       });
@@ -955,6 +971,120 @@ describe("manual workflow execution", () => {
     } finally {
       for (const job of await queue.getJobs(["waiting", "delayed", "failed", "completed", "active"])) {
         if (job.data?.executionId === executionId) await job.remove();
+      }
+      await queue.close();
+      redis.disconnect();
+    }
+  });
+
+  it("evaluates conditions on bounded input and runs only the selected branch", async () => {
+    const email = randomEmail("execution-condition");
+    await registerAccount(email);
+    const jar = await login(email);
+    const workflowId = await createWorkflow(jar, "Condition Branch Runner");
+    const condition = {
+      id: "condition-score",
+      type: "condition",
+      position: { x: 200, y: 0 },
+      data: {
+        kind: "condition",
+        label: "Score check",
+        description: "",
+        config: { kind: "condition", field: "score", operator: "greater_than", value: "10" },
+      },
+    };
+    const unsupportedHttp = {
+      id: "http-false-branch",
+      type: "httpRequest",
+      position: { x: 400, y: 120 },
+      data: {
+        kind: "httpRequest",
+        label: "HTTP Request",
+        description: "",
+        config: { kind: "httpRequest", method: "GET", url: "https://example.com", headers: [], body: "" },
+      },
+    };
+    const edges = [
+      { id: "start-condition", source: manualTrigger.id, target: condition.id },
+      { id: "condition-false", source: condition.id, sourceHandle: "false", target: unsupportedHttp.id },
+    ];
+    expect((await saveDraft(jar, workflowId, [manualTrigger, condition, unsupportedHttp], 1, edges)).status).toBe(200);
+    expect((await jarFetch(jar, `/api/workflows/${workflowId}/publish`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ revision: 1 }),
+    })).status).toBe(201);
+
+    const invalidInput = await jarFetch(jar, `/api/workflows/${workflowId}/executions`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ input: { score: { expression: "not executed" } } }),
+    });
+    expect(invalidInput.status).toBe(400);
+    const oversizedInput = await jarFetch(jar, `/api/workflows/${workflowId}/executions`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: " ".repeat(65_537),
+    });
+    expect(oversizedInput.status).toBe(413);
+    expect(await db.workflowExecution.count({ where: { workflowId } })).toBe(0);
+
+    const redis = new Redis(process.env.REDIS_URL!, { maxRetriesPerRequest: null });
+    const queue = new Queue(WORKFLOW_EXECUTION_QUEUE_NAME, { connection: redis });
+    const jobIds: string[] = [];
+    let worker: import("bullmq").Worker | undefined;
+    try {
+      const { createWorker } = await import("../../worker/src/worker.js");
+      const logger = {
+        child: () => logger,
+        info: () => undefined,
+        warn: () => undefined,
+        error: () => undefined,
+        debug: () => undefined,
+        trace: () => undefined,
+        fatal: () => undefined,
+        flush: () => undefined,
+      };
+      worker = createWorker({ connection: redis, logger: logger as never, concurrency: 2 });
+      await worker.waitUntilReady();
+
+      const run = async (score: number) => {
+        const response = await jarFetch(jar, `/api/workflows/${workflowId}/executions`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ input: { score } }),
+        });
+        expect(response.status).toBe(202);
+        const accepted = await response.json() as { executionId: string };
+        const execution = await db.workflowExecution.findUnique({ where: { id: accepted.executionId } });
+        expect(execution?.input).toEqual({ score });
+        await (await import("../../worker/src/execution-reconciler.js")).dispatchDueWorkflowExecutions(queue);
+        const jobId = `workflow-execution-${accepted.executionId}-1`;
+        jobIds.push(jobId);
+        const deadline = Date.now() + 10_000;
+        let current = execution;
+        while (current?.status !== "COMPLETED" && current?.status !== "FAILED" && Date.now() < deadline) {
+          await new Promise((resolve) => setTimeout(resolve, 50));
+          current = await db.workflowExecution.findUnique({ where: { id: accepted.executionId } });
+        }
+        return { executionId: accepted.executionId, execution: current, job: await queue.getJob(jobId) };
+      };
+
+      const selectedTrue = await run(11);
+      expect(selectedTrue.execution?.status).toBe("COMPLETED");
+      expect(selectedTrue.job?.returnvalue).toMatchObject({
+        steps: [manualTrigger.id, condition.id],
+        decisions: [{ nodeId: condition.id, branch: "true" }],
+      });
+
+      const selectedFalse = await run(5);
+      expect(selectedFalse.execution).toMatchObject({ status: "FAILED", errorCode: "UNSUPPORTED_NODE" });
+      expect(selectedFalse.job?.returnvalue).toMatchObject({ status: "failed" });
+    } finally {
+      await worker?.close();
+      for (const jobId of jobIds) {
+        const job = await queue.getJob(jobId);
+        if (job) await job.remove();
       }
       await queue.close();
       redis.disconnect();

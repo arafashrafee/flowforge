@@ -164,6 +164,7 @@ model WorkflowExecution {
   publishedVersion   WorkflowPublished       @relation(fields: [publishedVersionId], references: [id], onDelete: Restrict)
   triggeredById      String
   triggeredBy        User                    @relation(fields: [triggeredById], references: [id], onDelete: Restrict)
+  input              Json                    @default("{}")
   status             WorkflowExecutionStatus @default(QUEUED)
   dispatchAttempts   Int                     @default(0)
   nextDispatchAt     DateTime                @default(now())

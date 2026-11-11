@@ -1,9 +1,11 @@
 import { db, Prisma } from "@flowforge/db";
+import type { WorkflowExecutionInput } from "@flowforge/validation";
 
 export async function createQueuedWorkflowExecution(
   organizationId: string,
   workflowId: string,
   triggeredById: string,
+  input: WorkflowExecutionInput = {},
 ): Promise<
   | { ok: true; execution: { id: string; status: "QUEUED"; version: number } }
   | { ok: false; reason: "not_found" | "no_published_version" }
@@ -32,6 +34,7 @@ export async function createQueuedWorkflowExecution(
             workflowId,
             publishedVersionId: version.id,
             triggeredById,
+            input: input as Prisma.InputJsonValue,
           },
           select: { id: true },
         });
