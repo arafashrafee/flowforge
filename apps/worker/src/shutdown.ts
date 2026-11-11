@@ -1,7 +1,7 @@
 import type { Queue, QueueEvents, Worker } from "bullmq";
 import type { Redis as RedisClient } from "ioredis";
 import type { HealthReporter } from "./health.js";
-import type { Logger } from "./logger.js";
+import { safeErrorName, type Logger } from "./logger.js";
 
 export interface ShutdownOrder {
   worker: Worker;
@@ -61,7 +61,7 @@ export function installGracefulShutdown(order: ShutdownOrder): void {
       await worker.close(); // BullMQ drains active jobs before resolving
       log.info({ durationMs: Date.now() - t0 }, "worker closed (in-flight jobs drained)");
     } catch (err) {
-      log.warn({ err }, "worker close failed — continuing teardown");
+      log.warn({ errorName: safeErrorName(err) }, "worker close failed — continuing teardown");
     }
 
     try {
@@ -71,7 +71,7 @@ export function installGracefulShutdown(order: ShutdownOrder): void {
       clearTimeout(deadline);
       log.info({ durationMs: Date.now() - t0 }, "shutdown complete");
     } catch (err) {
-      log.error({ err }, "error during shutdown");
+      log.error({ errorName: safeErrorName(err) }, "error during shutdown");
     }
 
     // Give pino transports a beat to flush, then exit.

@@ -4,7 +4,7 @@ import {
   WORKFLOW_EXECUTION_JOB_NAME,
   workflowExecutionJobPayloadSchema,
 } from "@flowforge/validation";
-import type { Logger } from "./logger.js";
+import { safeErrorName, type Logger } from "./logger.js";
 
 export const MAX_EXECUTION_DISPATCH_ATTEMPTS = 8;
 export const EXECUTION_RECONCILE_INTERVAL_MS = 5_000;
@@ -134,7 +134,7 @@ export function startExecutionReconciler(queue: Queue, logger: Logger): { close:
       }
     } catch (error) {
       logger.error(
-        { errorName: error instanceof Error ? error.name : "UnknownError" },
+        { errorName: safeErrorName(error) },
         "workflow execution reconciliation failed",
       );
     } finally {
