@@ -100,12 +100,15 @@ export async function setup(): Promise<void> {
   await ensureTestRuntimeRole();
 
   child = spawn(
-    "pnpm",
-    ["--filter", "web", "exec", "next", "dev", "--port", String(PORT)],
+    process.execPath,
+    ["server.mjs", "--dev"],
     {
-      cwd: ROOT,
+      cwd: `${ROOT}/apps/web`,
       env: {
         ...process.env,
+        HOST: "127.0.0.1",
+        PORT: String(PORT),
+        TRUST_PROXY: "false",
         DATABASE_URL: testDatabaseUrl(),
         // Isolated artifacts + dev lock so a human's dev server (own
         // <distDir>/lock) keeps running untouched. See next.config.ts.

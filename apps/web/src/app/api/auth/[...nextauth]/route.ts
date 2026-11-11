@@ -1,8 +1,8 @@
 import type { NextRequest } from "next/server";
 
 import { handlers } from "@/auth";
+import { getRequestClientIp } from "@/lib/server/client-ip.mjs";
 import {
-  clientIpFromHeader,
   consumeRateLimit,
   rateLimitedResponse,
 } from "@/lib/server/rate-limit";
@@ -20,12 +20,9 @@ import {
 export const GET = handlers.GET;
 
 export async function POST(request: NextRequest): Promise<Response> {
-  const ip = clientIpFromHeader(
-    request.headers.get("x-forwarded-for"),
-    request.headers.get("x-real-ip"),
-  );
+  const ip = getRequestClientIp();
   const ipLimit = await consumeRateLimit("loginIp", ip);
-  if (!ipLimit.allowed) return rateLimitedResponse(ipLimit.retryAfterSeconds);
+  if (!ipLimit.allowed) return rateLimitedResponse(ipLimit.retryAfterSeconds, ipLimit.unavailable);
 
   if (new URL(request.url).pathname.endsWith("/callback/credentials")) {
     const contentType = request.headers.get("content-type") ?? "";
@@ -33,21 +30,14 @@ export async function POST(request: NextRequest): Promise<Response> {
       contentType.includes("application/x-www-form-urlencoded") ||
       contentType.includes("multipart/form-data");
     if (isForm) {
-      try {
-        // Clone keeps the original stream intact for Auth.js' handler.
-        const form = await request.clone().formData();
-        const email = form.get("email");
-        if (typeof email === "string" && email.length > 0) {
-          const emailLimit = await consumeRateLimit(
-            "loginEmail",
-            email.trim().toLowerCase(),
-          );
-          if (!emailLimit.allowed) {
-            return rateLimitedResponse(emailLimit.retryAfterSeconds);
-          }
+      // Clone keeps the original stream intact for Auth.js' handler.
+      const form = await request.clone().formData().catch(() => null);
+      const email = form?.get("email");
+      if (typeof email === "string" && email.length > 0) {
+        const emailLimit = await consumeRateLimit("loginEmail", email.trim().toLowerCase());
+        if (!emailLimit.allowed) {
+          return rateLimitedResponse(emailLimit.retryAfterSeconds, emailLimit.unavailable);
         }
-      } catch {
-        // Malformed body — let Auth.js answer with its own error.
       }
     }
   }
