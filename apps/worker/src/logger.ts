@@ -6,6 +6,10 @@ import { pino, type pino as P } from "pino";
  */
 export type Logger = P.Logger;
 
+export function safeErrorName(error: unknown): string {
+  return error instanceof Error ? error.name : "UnknownError";
+}
+
 export function createLogger(level: string = (process.env.LOG_LEVEL ?? "info")): Logger {
   const service = process.env.LOG_SERVICE_NAME ?? "@flowforge/worker";
 

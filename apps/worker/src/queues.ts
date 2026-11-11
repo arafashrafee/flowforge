@@ -1,13 +1,13 @@
+import { WORKFLOW_EXECUTION_QUEUE_NAME } from "@flowforge/validation";
+
 /**
  * Queue names.
  *
- * The architecture plan defines flowforge-executions / flowforge-schedules /
- * flowforge-email for the real workflow engine later. In Phase 0.3 we only
- * operate the general-purpose `flowforge-jobs` queue used by the foundation
- * job set (echo), so nothing here is executed yet by the engine.
+ * Workflow executions reuse the foundation jobs queue until a dedicated
+ * execution fleet is introduced.
  */
 export const QUEUE_NAMES = {
-  jobs: "flowforge-jobs",
+  jobs: WORKFLOW_EXECUTION_QUEUE_NAME,
 } as const;
 
 export type QueueName = (typeof QUEUE_NAMES)[keyof typeof QUEUE_NAMES];

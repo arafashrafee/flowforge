@@ -22,6 +22,7 @@ model Organization {
   members     OrganizationMember[]
   activeUsers User[]                   @relation("ActiveOrganization")
   workflows   Workflow[]
+  executions  WorkflowExecution[]
   invitations OrganizationInvitation[]
 }
 
@@ -40,8 +41,9 @@ model User {
   /// (e.g. users created before Phase 1A). Never selected into DTOs.
   passwordHash         String?
 
-  draftsUpdated WorkflowDraft[]     @relation("UserDrafts")
-  publishedBy   WorkflowPublished[]
+  draftsUpdated       WorkflowDraft[]     @relation("UserDrafts")
+  publishedBy         WorkflowPublished[]
+  triggeredExecutions WorkflowExecution[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -95,6 +97,13 @@ enum InvitationStatus {
   EXPIRED
 }
 
+enum WorkflowExecutionStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
 model Workflow {
   id             String       @id @default(uuid())
   organizationId String
@@ -107,6 +116,7 @@ model Workflow {
   activeVersionId String?             @unique
   activeVersion   WorkflowPublished?  @relation("ActiveVersion", fields: [activeVersionId], references: [id])
   versions        WorkflowPublished[] @relation("WorkflowVersions")
+  executions      WorkflowExecution[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -137,8 +147,40 @@ model WorkflowPublished {
 
   publishedAt DateTime @default(now())
 
-  activeWorkflow Workflow? @relation("ActiveVersion")
+  activeWorkflow Workflow?           @relation("ActiveVersion")
+  executions     WorkflowExecution[]
 
   @@unique([workflowId, version])
   @@index([workflowId, publishedAt])
+}
+
+model WorkflowExecution {
+  id                 String                  @id @default(uuid())
+  organizationId     String
+  organization       Organization            @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  workflowId         String
+  workflow           Workflow                @relation(fields: [workflowId], references: [id], onDelete: Restrict)
+  publishedVersionId String
+  publishedVersion   WorkflowPublished       @relation(fields: [publishedVersionId], references: [id], onDelete: Restrict)
+  triggeredById      String
+  triggeredBy        User                    @relation(fields: [triggeredById], references: [id], onDelete: Restrict)
+  status             WorkflowExecutionStatus @default(QUEUED)
+  dispatchAttempts   Int                     @default(0)
+  nextDispatchAt     DateTime                @default(now())
+  processingAttempts Int                     @default(0)
+  claimToken         String?
+  leaseExpiresAt     DateTime?
+  startedAt          DateTime?
+  finishedAt         DateTime?
+  errorCode          String?
+  errorMessage       String?
+  createdAt          DateTime                @default(now())
+  updatedAt          DateTime                @updatedAt
+
+  @@index([organizationId, createdAt])
+  @@index([workflowId, createdAt])
+  @@index([publishedVersionId])
+  @@index([status, createdAt])
+  @@index([status, nextDispatchAt])
+  @@index([status, leaseExpiresAt])
 }

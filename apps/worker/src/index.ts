@@ -1,13 +1,15 @@
 import { Redis, type Redis as RedisClient } from "ioredis";
 import { Queue, QueueEvents } from "bullmq";
 
+import { db } from "@flowforge/db";
 import { validateWorkerEnv, type WorkerEnv } from "@flowforge/validation";
-import { createLogger } from "./logger.js";
+import { createLogger, safeErrorName } from "./logger.js";
 import { createRedisConnection } from "./connection.js";
 import { createWorker } from "./worker.js";
 import { startHealthReporter } from "./health.js";
 import { installGracefulShutdown } from "./shutdown.js";
 import { QUEUE_NAMES } from "./queues.js";
+import { startExecutionReconciler } from "./execution-reconciler.js";
 
 /**
  * Worker bootstrap (Phase 0.3).
@@ -23,6 +25,18 @@ async function main(): Promise<void> {
   const env: WorkerEnv = validateWorkerEnv(process.env);
   const logger = createLogger(env.LOG_LEVEL);
   const workerId = crypto.randomUUID();
+
+  // Do not consume jobs unless the lease/outbox migration is present.
+  await db.workflowExecution.findFirst({
+    select: {
+      id: true,
+      dispatchAttempts: true,
+      nextDispatchAt: true,
+      processingAttempts: true,
+      claimToken: true,
+      leaseExpiresAt: true,
+    },
+  });
 
   logger.info(
     { workerId, concurrency: env.WORKER_CONCURRENCY, queue: QUEUE_NAMES.jobs },
@@ -44,18 +58,19 @@ async function main(): Promise<void> {
   await queueEvents.waitUntilReady();
 
   const health = startHealthReporter(redis, logger, { workerId, pid: process.pid });
+  const reconciler = startExecutionReconciler(queue, logger);
 
   worker.on("error", (err) => {
-    logger.error({ err }, "worker error event");
+    logger.error({ errorName: safeErrorName(err) }, "worker error event");
   });
 
-  installGracefulShutdown({ worker, queue, queueEvents, redis, health, logger });
+  installGracefulShutdown({ worker, queue, queueEvents, redis, health, logger, stopReconciler: reconciler.close });
 
   logger.info("worker ready — listening for jobs");
 }
 
 main().catch((err) => {
-  // Startup failure must be loud and unbuffered: raw console before logger ends.
-  console.error(JSON.stringify({ level: "fatal", err: String(err), msg: "worker failed to start" }));
+  // Avoid printing raw connection/driver errors during startup.
+  console.error(JSON.stringify({ level: "fatal", errorName: safeErrorName(err), msg: "worker failed to start" }));
   process.exit(1);
 });

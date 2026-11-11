@@ -1,6 +1,7 @@
 {
   "name": "@flowforge/db",
   "version": "0.0.0",
+  "type": "module",
   "main": "./index.ts",
   "types": "./index.ts",
   "scripts": {

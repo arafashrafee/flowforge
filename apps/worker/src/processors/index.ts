@@ -5,6 +5,7 @@ import {
   failingJobPayloadSchema,
   type EchoJobPayload,
 } from "../jobs.js";
+import { processWorkflowExecutionJob } from "./workflow-execution.js";
 
 export interface ProcessorContext {
   /** Logger bound to the current job (jobId + name already included). */
@@ -56,6 +57,8 @@ export function resolveProcessor(
       return (job, ctx) => processEchoJob(job as Job<EchoJobPayload>, ctx);
     case JOB_NAMES.failing:
       return (job) => processFailingJob(job);
+    case JOB_NAMES.execution:
+      return (job) => processWorkflowExecutionJob(job);
     default:
       return null;
   }

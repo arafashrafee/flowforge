@@ -1,4 +1,4 @@
-import { z } from "@flowforge/validation";
+import { WORKFLOW_EXECUTION_JOB_NAME, z } from "@flowforge/validation";
 
 /**
  * Job names registered on the `flowforge-jobs` queue.
@@ -10,6 +10,7 @@ import { z } from "@flowforge/validation";
 export const JOB_NAMES = {
   echo: "echo",
   failing: "failing", // used to exercise retry/backoff in tests
+  execution: WORKFLOW_EXECUTION_JOB_NAME,
 } as const;
 
 export type JobName = (typeof JOB_NAMES)[keyof typeof JOB_NAMES];
