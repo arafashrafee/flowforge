@@ -30,6 +30,7 @@ async function main(): Promise<void> {
   await db.workflowExecution.findFirst({
     select: {
       id: true,
+      input: true,
       dispatchAttempts: true,
       nextDispatchAt: true,
       processingAttempts: true,
