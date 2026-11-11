@@ -2,8 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "@flowforge/validation";
 
 import { requireApiOrganizationContext, requireApiPermission } from "@/lib/server/authorization";
-import { createQueuedWorkflowExecution, failWorkflowExecutionEnqueue } from "@/lib/server/repositories/workflow-executions";
-import { enqueueWorkflowExecution } from "@/lib/server/workflow-execution-queue";
+import { createQueuedWorkflowExecution } from "@/lib/server/repositories/workflow-executions";
 
 type RouteContext = { params: Promise<{ id: string }> };
 const paramsSchema = z.object({ id: z.string().uuid() });
@@ -25,13 +24,6 @@ export async function POST(_request: Request, { params }: RouteContext): Promise
   if (!result.ok) {
     if (result.reason === "not_found") return NextResponse.json({ error: "Workflow not found." }, { status: 404 });
     return NextResponse.json({ error: "Publish a workflow version before running it." }, { status: 409 });
-  }
-
-  try {
-    await enqueueWorkflowExecution(result.execution.id);
-  } catch {
-    await failWorkflowExecutionEnqueue(result.execution.id).catch(() => undefined);
-    return NextResponse.json({ error: "Execution queue is unavailable." }, { status: 503 });
   }
 
   return NextResponse.json({

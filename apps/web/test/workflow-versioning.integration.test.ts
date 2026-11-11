@@ -788,7 +788,18 @@ describe("manual workflow execution", () => {
 
     const redis = new Redis(process.env.REDIS_URL!, { maxRetriesPerRequest: null });
     const queue = new Queue(WORKFLOW_EXECUTION_QUEUE_NAME, { connection: redis });
-    const jobId = `workflow-execution-${accepted.executionId}`;
+    expect(await queue.getJob(`workflow-execution-${accepted.executionId}-1`)).toBeUndefined();
+    const { dispatchDueWorkflowExecutions } = await import("../../worker/src/execution-reconciler.js");
+    // The API commit is durable before queue I/O. Simulate a process crash at
+    // that boundary, then an unavailable Redis, followed by a recovered retry.
+    const unavailable = await dispatchDueWorkflowExecutions(queue, {
+      enqueue: async () => { throw new Error("simulated Redis outage"); },
+    });
+    expect(unavailable).toMatchObject({ dispatched: 0, deferred: 1 });
+    expect((await db.workflowExecution.findUnique({ where: { id: accepted.executionId } }))?.status).toBe("QUEUED");
+    const recovered = await dispatchDueWorkflowExecutions(queue, { now: new Date(Date.now() + 3_000) });
+    expect(recovered.dispatched).toBe(1);
+    const jobId = `workflow-execution-${accepted.executionId}-2`;
     const duplicateJobId = `duplicate-${crypto.randomUUID()}`;
     let worker: import("bullmq").Worker | undefined;
     try {
@@ -849,6 +860,7 @@ describe("manual workflow execution", () => {
       const failedEnqueue = await jarFetch(jar, `/api/workflows/${unsupportedWorkflowId}/executions`, { method: "POST" });
       expect(failedEnqueue.status).toBe(202);
       const failedAccepted = await failedEnqueue.json() as { executionId: string };
+      await dispatchDueWorkflowExecutions(queue);
       const failureDeadline = Date.now() + 10_000;
       let failed = await db.workflowExecution.findUnique({ where: { id: failedAccepted.executionId } });
       while (failed?.status !== "FAILED" && Date.now() < failureDeadline) {
@@ -863,6 +875,86 @@ describe("manual workflow execution", () => {
       for (const id of [jobId, duplicateJobId]) {
         const job = await queue.getJob(id);
         if (job) await job.remove();
+      }
+      await queue.close();
+      redis.disconnect();
+    }
+  });
+
+  it("recovers expired claims, fences stale completions, and fails exhausted jobs", async () => {
+    const email = randomEmail("execution-lease");
+    await registerAccount(email);
+    const jar = await login(email);
+    const workflowId = await createWorkflow(jar, "Execution Lease Recovery");
+    expect((await saveDraft(jar, workflowId, [manualTrigger], 1)).status).toBe(200);
+    expect((await jarFetch(jar, `/api/workflows/${workflowId}/publish`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ revision: 1 }),
+    })).status).toBe(201);
+
+    const createExecution = async () => {
+      const response = await jarFetch(jar, `/api/workflows/${workflowId}/executions`, { method: "POST" });
+      expect(response.status).toBe(202);
+      return (await response.json() as { executionId: string }).executionId;
+    };
+    const executionId = await createExecution();
+    const now = new Date();
+    const { claimWorkflowExecution, completeClaimedExecution, MAX_WORKFLOW_PROCESSING_ATTEMPTS } =
+      await import("../../worker/src/processors/workflow-execution.js");
+    const claims = await Promise.all([
+      claimWorkflowExecution(executionId, now, "claim-a"),
+      claimWorkflowExecution(executionId, now, "claim-b"),
+    ]);
+    const winners = claims.filter((claim) => claim.claimed);
+    expect(winners).toHaveLength(1);
+    const oldToken = winners[0]!.claimToken;
+
+    const expiredAt = new Date(Date.now() - 1_000);
+    await db.workflowExecution.update({
+      where: { id: executionId },
+      data: { leaseExpiresAt: expiredAt, nextDispatchAt: expiredAt },
+    });
+    const redis = new Redis(process.env.REDIS_URL!, { maxRetriesPerRequest: null });
+    const queue = new Queue(WORKFLOW_EXECUTION_QUEUE_NAME, { connection: redis });
+    try {
+      const { dispatchDueWorkflowExecutions, MAX_EXECUTION_DISPATCH_ATTEMPTS } =
+        await import("../../worker/src/execution-reconciler.js");
+      expect(await dispatchDueWorkflowExecutions(queue, { now: new Date(Date.now() + 1_000) }))
+        .toMatchObject({ dispatched: 1 });
+      const recoveryNow = new Date(Date.now() + 2_000);
+      const recovered = await claimWorkflowExecution(executionId, recoveryNow, "claim-recovered");
+      expect(recovered).toEqual({ claimed: true, claimToken: "claim-recovered" });
+
+      expect(await completeClaimedExecution(executionId, oldToken)).toBe(false);
+      expect(await completeClaimedExecution(executionId, "claim-recovered")).toBe(true);
+      expect((await db.workflowExecution.findUnique({ where: { id: executionId } }))?.status).toBe("COMPLETED");
+
+      const exhaustedDispatchId = await createExecution();
+      await db.workflowExecution.update({
+        where: { id: exhaustedDispatchId },
+        data: { dispatchAttempts: MAX_EXECUTION_DISPATCH_ATTEMPTS, nextDispatchAt: expiredAt },
+      });
+      const exhaustedDispatch = await dispatchDueWorkflowExecutions(queue);
+      expect(exhaustedDispatch.failed).toBe(1);
+      expect((await db.workflowExecution.findUnique({ where: { id: exhaustedDispatchId } }))?.errorCode)
+        .toBe("DELIVERY_RETRIES_EXHAUSTED");
+
+      const exhaustedProcessingId = await createExecution();
+      await db.workflowExecution.update({
+        where: { id: exhaustedProcessingId },
+        data: {
+          status: "RUNNING",
+          processingAttempts: MAX_WORKFLOW_PROCESSING_ATTEMPTS,
+          claimToken: "abandoned-claim",
+          leaseExpiresAt: expiredAt,
+        },
+      });
+      expect(await claimWorkflowExecution(exhaustedProcessingId, new Date(), "late-claim"))
+        .toMatchObject({ claimed: false, status: "failed" });
+      const terminal = await db.workflowExecution.findUnique({ where: { id: exhaustedProcessingId } });
+      expect(terminal).toMatchObject({ status: "FAILED", errorCode: "PROCESSING_RETRIES_EXHAUSTED" });
+    } finally {
+      for (const job of await queue.getJobs(["waiting", "delayed", "failed", "completed", "active"])) {
+        if (job.data?.executionId === executionId) await job.remove();
       }
       await queue.close();
       redis.disconnect();

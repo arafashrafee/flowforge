@@ -165,6 +165,11 @@ model WorkflowExecution {
   triggeredById      String
   triggeredBy        User                    @relation(fields: [triggeredById], references: [id], onDelete: Restrict)
   status             WorkflowExecutionStatus @default(QUEUED)
+  dispatchAttempts   Int                     @default(0)
+  nextDispatchAt     DateTime                @default(now())
+  processingAttempts Int                     @default(0)
+  claimToken         String?
+  leaseExpiresAt     DateTime?
   startedAt          DateTime?
   finishedAt         DateTime?
   errorCode          String?
@@ -176,4 +181,6 @@ model WorkflowExecution {
   @@index([workflowId, createdAt])
   @@index([publishedVersionId])
   @@index([status, createdAt])
+  @@index([status, nextDispatchAt])
+  @@index([status, leaseExpiresAt])
 }

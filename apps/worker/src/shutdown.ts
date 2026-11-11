@@ -10,6 +10,7 @@ export interface ShutdownOrder {
   redis: RedisClient;
   health: HealthReporter;
   logger: Logger;
+  stopReconciler?: () => void;
   /** Grace period for in-flight jobs before the process exits anyway. */
   timeoutMs?: number;
 }
@@ -45,6 +46,7 @@ export function installGracefulShutdown(order: ShutdownOrder): void {
 
     log.info({ signal }, "received shutdown signal");
     const t0 = Date.now();
+    order.stopReconciler?.();
 
     // Deadline guard: never hang forever on a stuck in-flight job.
     const deadline = setTimeout(() => {
