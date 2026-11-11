@@ -3,7 +3,7 @@ import type { Edge, Node } from "@xyflow/react";
 import {
   workflowNodeConfigSchemas,
   type WorkflowEditorNodeData,
-} from "@/components/workflows/workflow-editor";
+} from "@/lib/workflows/draft-schema";
 
 export type ValidationSeverity = "error" | "warning";
 

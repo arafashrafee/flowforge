@@ -18,22 +18,19 @@ import {
   type Node,
   useReactFlow,
 } from "@xyflow/react";
-import {
-  GitBranch,
-  Globe,
-  Play,
-  Redo2,
-  Timer,
-  Undo2,
-} from "lucide-react";
-import type { LucideIcon } from "lucide-react";
-import { z } from "@flowforge/validation";
+
 import "@xyflow/react/dist/style.css";
+
+import { WorkflowPublishing } from "@/components/workflows/workflow-publishing";
 
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { validateWorkflowGraph, wouldCreateCycle } from "@/lib/workflows/validate-workflow-graph";
+import type {
+  WorkflowDraftContent,
+  WorkflowNodeConfig,
+} from "@/lib/workflows/draft-schema";
 
 export type WorkflowNodeType =
   | "manualTrigger"
@@ -45,76 +42,11 @@ const httpMethods = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 const conditionOperators = ["equals", "not_equals", "greater_than", "less_than", "contains"] as const;
 const delayUnits = ["seconds", "minutes", "hours"] as const;
 
-export const workflowNodeConfigSchemas = {
-  manualTrigger: z.object({
-    kind: z.literal("manualTrigger"),
-    label: z.string().trim().min(1).max(80),
-    description: z.string().trim().max(240),
-  }),
-  httpRequest: z.object({
-    kind: z.literal("httpRequest"),
-    method: z.enum(httpMethods),
-    url: z.string().trim().min(1).max(2048).url("Enter a valid HTTP(S) URL."),
-    headers: z.array(
-      z.object({
-        key: z.string().trim().max(120),
-        value: z.string().trim().max(1000),
-      }),
-    ),
-    body: z.string().max(8000),
-  }),
-  condition: z.object({
-    kind: z.literal("condition"),
-    field: z.string().trim().min(1).max(120),
-    operator: z.enum(conditionOperators),
-    value: z.string().trim().max(500),
-  }),
-  delay: z.object({
-    kind: z.literal("delay"),
-    amount: z.coerce.number().finite().gt(0).max(86400),
-    unit: z.enum(delayUnits),
-  }),
-};
-
-export type WorkflowNodeConfig = z.infer<
-  (typeof workflowNodeConfigSchemas)[WorkflowNodeType]
->;
-
 export type WorkflowEditorNodeData = Record<string, unknown> & {
   kind: WorkflowNodeType;
   label: string;
   description: string;
   config: WorkflowNodeConfig;
-};
-
-const NODE_METADATA: Record<
-  WorkflowNodeType,
-  { label: string; description: string; icon: LucideIcon; accent: string }
-> = {
-  manualTrigger: {
-    label: "Manual Trigger",
-    description: "Start a run from the FlowForge app.",
-    icon: Play,
-    accent: "text-emerald-600 dark:text-emerald-400",
-  },
-  httpRequest: {
-    label: "HTTP Request",
-    description: "Send a request to an endpoint.",
-    icon: Globe,
-    accent: "text-sky-600 dark:text-sky-400",
-  },
-  condition: {
-    label: "Condition",
-    description: "Branch a run based on a rule.",
-    icon: GitBranch,
-    accent: "text-amber-600 dark:text-amber-400",
-  },
-  delay: {
-    label: "Delay",
-    description: "Wait before continuing.",
-    icon: Timer,
-    accent: "text-violet-600 dark:text-violet-400",
-  },
 };
 
 const NODE_TYPES: readonly WorkflowNodeType[] = [
@@ -124,53 +56,11 @@ const NODE_TYPES: readonly WorkflowNodeType[] = [
   "delay",
 ];
 
-const createNodeId = (kind: WorkflowNodeType): string => {
-  const unique = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-    ? crypto.randomUUID()
-    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  return `${kind}-${unique}`;
-};
-
-const createEdgeId = (): string => {
-  const unique = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-    ? crypto.randomUUID()
-    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  return `edge-${unique}`;
-};
-
-const isDuplicateEdge = (edges: Edge[], connection: Connection): boolean =>
-  edges.some(
-    (edge) =>
-      edge.source === connection.source &&
-      edge.target === connection.target &&
-      edge.sourceHandle === connection.sourceHandle &&
-      edge.targetHandle === connection.targetHandle,
-  );
-
 const DEFAULT_CONFIGURATION: Record<WorkflowNodeType, WorkflowNodeConfig> = {
-  manualTrigger: {
-    kind: "manualTrigger",
-    label: "Manual Trigger",
-    description: "Start this workflow manually.",
-  },
-  httpRequest: {
-    kind: "httpRequest",
-    method: "GET",
-    url: "",
-    headers: [],
-    body: "",
-  },
-  condition: {
-    kind: "condition",
-    field: "",
-    operator: "equals",
-    value: "",
-  },
-  delay: {
-    kind: "delay",
-    amount: 30,
-    unit: "seconds",
-  },
+  manualTrigger: { kind: "manualTrigger", label: "Manual Trigger", description: "Start this workflow manually." },
+  httpRequest: { kind: "httpRequest", method: "GET", url: "", headers: [], body: "" },
+  condition: { kind: "condition", field: "", operator: "equals", value: "" },
+  delay: { kind: "delay", amount: 30, unit: "seconds" },
 };
 
 const MAX_HISTORY = 50;
@@ -186,7 +76,7 @@ function cloneNode(node: Node<WorkflowEditorNodeData>): Node<WorkflowEditorNodeD
     selected: false,
     data: {
       ...node.data,
-      config: JSON.parse(JSON.stringify(node.data.config)) as WorkflowNodeConfig,
+      config: structuredClone(node.data.config),
     } as WorkflowEditorNodeData,
   };
 }
@@ -200,8 +90,7 @@ function cloneGraph(nodes: Node<WorkflowEditorNodeData>[], edges: Edge[]): Graph
 }
 
 function sameGraph(a: GraphState, b: GraphState): boolean {
-  if (a.nodes.length !== b.nodes.length) return false;
-  if (a.edges.length !== b.edges.length) return false;
+  if (a.nodes.length !== b.nodes.length || a.edges.length !== b.edges.length) return false;
   return a.nodes.every((node, index) => {
     const other = b.nodes[index];
     if (!other) return false;
@@ -223,7 +112,6 @@ function sameGraph(a: GraphState, b: GraphState): boolean {
       edge.target === other.target &&
       edge.sourceHandle === other.sourceHandle &&
       edge.targetHandle === other.targetHandle &&
-      edge.selected === other.selected &&
       edge.animated === other.animated
     );
   });
@@ -233,14 +121,34 @@ function initialGraph(): GraphState {
   return { nodes: [], edges: [] };
 }
 
-function WorkflowCard({ data, selected, validationSeverity }: {
-  data: WorkflowEditorNodeData;
-  selected?: boolean;
-  validationSeverity?: "error" | "warning";
-}) {
-  const metadata = NODE_METADATA[data.kind];
-  const Icon = metadata.icon;
+function hydrateDraft(draft: WorkflowDraftContent | null | undefined): GraphState {
+  if (!draft || !Array.isArray(draft.nodes) || draft.nodes.length === 0) {
+    return initialGraph();
+  }
 
+  const nodes = draft.nodes.map((node) => ({
+    id: node.id,
+    type: node.type,
+    position: node.position,
+    data: {
+      kind: node.data.kind,
+      label: node.data.label,
+      description: node.data.description,
+      config: node.data.config,
+    } as WorkflowEditorNodeData,
+  }));
+  const edges = (draft.edges ?? []).map((edge) => ({
+    id: edge.id,
+    source: edge.source,
+    target: edge.target,
+    sourceHandle: edge.sourceHandle ?? null,
+    targetHandle: edge.targetHandle ?? null,
+    animated: true,
+  }));
+  return { nodes, edges };
+}
+
+function WorkflowCard({ data, selected, validationSeverity }: { data: WorkflowEditorNodeData; selected?: boolean; validationSeverity?: "error" | "warning"; }) {
   return (
     <div
       className={cn(
@@ -251,49 +159,19 @@ function WorkflowCard({ data, selected, validationSeverity }: {
         selected && "ring-2 ring-accent border-accent",
       )}
     >
-      {data.kind !== "manualTrigger" ? (
-        <Handle type="target" position={Position.Left} className="!size-3 !border !border-border !bg-card" />
-      ) : null}
-      {data.kind === "manualTrigger" ? (
-        <Handle type="source" position={Position.Right} className="!size-3 !border !border-border !bg-card" />
-      ) : null}
-      {data.kind === "httpRequest" || data.kind === "delay" ? (
-        <Handle type="source" position={Position.Right} className="!size-3 !border !border-border !bg-accent" />
-      ) : null}
+      {data.kind !== "manualTrigger" ? <Handle type="target" position={Position.Left} className="!size-3 !border !border-border !bg-card" /> : null}
+      {data.kind === "manualTrigger" ? <Handle type="source" position={Position.Right} className="!size-3 !border !border-border !bg-card" /> : null}
+      {data.kind === "httpRequest" || data.kind === "delay" ? <Handle type="source" position={Position.Right} className="!size-3 !border !border-border !bg-accent" /> : null}
       {data.kind === "condition" ? (
         <>
-          <Handle
-            type="source"
-            position={Position.Right}
-            id="true"
-            style={{ top: "32%" }}
-            className="!size-3 !border !border-border !bg-emerald-500"
-          />
-          <Handle
-            type="source"
-            position={Position.Right}
-            id="false"
-            style={{ top: "68%" }}
-            className="!size-3 !border !border-border !bg-rose-500"
-          />
+          <Handle type="source" position={Position.Right} id="true" style={{ top: "32%" }} className="!size-3 !border !border-border !bg-emerald-500" />
+          <Handle type="source" position={Position.Right} id="false" style={{ top: "68%" }} className="!size-3 !border !border-border !bg-rose-500" />
         </>
       ) : null}
-
       <div className="mb-2 flex items-center gap-2">
-        <span
-          aria-hidden
-          className={cn(
-            "flex size-9 shrink-0 items-center justify-center rounded-xl border border-border bg-muted",
-            metadata.accent,
-          )}
-        >
-          <Icon className="size-4" strokeWidth={2} />
-        </span>
         <div className="min-w-0">
           <div className="truncate text-sm font-semibold">{data.label}</div>
-          <div className="truncate text-[11px] text-muted-foreground">
-            {data.description}
-          </div>
+          <div className="truncate text-[11px] text-muted-foreground">{data.description}</div>
         </div>
       </div>
       <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
@@ -303,33 +181,98 @@ function WorkflowCard({ data, selected, validationSeverity }: {
   );
 }
 
-function createNode(kind: WorkflowNodeType): Node<WorkflowEditorNodeData> {
-  const metadata = NODE_METADATA[kind];
-  const node: Node<WorkflowEditorNodeData> = {
-    id: createNodeId(kind),
-    type: kind,
-    position: { x: 120, y: 120 },
-    data: {
-      kind,
-      label: metadata.label,
-      description: metadata.description,
-      config: DEFAULT_CONFIGURATION[kind],
-    },
-  };
-  return node;
+function createNodeId(kind: WorkflowNodeType): string {
+  const unique = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  return `${kind}-${unique}`;
 }
 
-function WorkflowEditorInner() {
-  const [history, setHistory] = useState<{
-    past: GraphState[];
-    present: GraphState;
-    future: GraphState[];
-  }>({ past: [], present: initialGraph(), future: [] });
+const createEdgeId = (): string => {
+  const unique = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  return `edge-${unique}`;
+};
+
+const isDuplicateEdge = (edges: Edge[], connection: Connection): boolean =>
+  edges.some(
+    (edge) =>
+      edge.source === connection.source &&
+      edge.target === connection.target &&
+      edge.sourceHandle === connection.sourceHandle &&
+      edge.targetHandle === connection.targetHandle,
+  );
+
+export type WorkflowEditorProps = {
+  canPublish?: boolean;
+  workflowId?: string | null;
+  workflowName?: string | null;
+  initialDraft?: WorkflowDraftContent | null;
+  initialRevision?: number | null;
+};
+
+function normalizeWorkflowDraft(input: unknown): GraphState {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return initialGraph();
+  const draft = input as { nodes?: unknown; edges?: unknown };
+  if (!Array.isArray(draft.nodes)) return initialGraph();
+  const nodes = draft.nodes.filter(Boolean).map((node, index) => {
+    const value = node as { id?: string; type?: string; position?: { x?: number; y?: number }; data?: { kind?: WorkflowNodeType; label?: string; description?: string; config?: WorkflowNodeConfig } };
+    const kind = (NODE_TYPES.includes(value.data?.kind as WorkflowNodeType) ? value.data?.kind : "manualTrigger") as WorkflowNodeType;
+    return {
+      id: value.id ?? createNodeId(kind),
+      type: kind,
+      position: { x: value.position?.x ?? 120 + (index % 4) * 220, y: value.position?.y ?? 96 + Math.floor(index / 4) * 160 },
+      data: {
+        kind,
+        label: value.data?.label ?? kind,
+        description: value.data?.description ?? "",
+        config: (value.data?.config ?? DEFAULT_CONFIGURATION[kind]) as WorkflowNodeConfig,
+      },
+    };
+  });
+  const edges = Array.isArray(draft.edges)
+    ? draft.edges.flatMap((edge) => {
+        const value = edge as { id?: string; source?: string; target?: string; sourceHandle?: string | null; targetHandle?: string | null };
+        if (typeof value.source !== "string" || typeof value.target !== "string") return [];
+        return [{
+          id: value.id ?? createEdgeId(),
+          source: value.source,
+          target: value.target,
+          sourceHandle: value.sourceHandle ?? null,
+          targetHandle: value.targetHandle ?? null,
+          animated: true,
+        }];
+      })
+    : [];
+  return { nodes, edges };
+}
+
+function WorkflowEditorInner({
+  workflowId: initialWorkflowId = null,
+  workflowName: initialWorkflowName = null,
+  initialDraft = null,
+  initialRevision = null,
+  canPublish = false,
+}: WorkflowEditorProps) {
+  const initialGraph = useMemo(() => hydrateDraft(initialDraft), [initialDraft]);
+  const [history, setHistory] = useState<{ past: GraphState[]; present: GraphState; future: GraphState[] }>({
+    past: [],
+    present: cloneGraph(initialGraph.nodes, initialGraph.edges),
+    future: [],
+  });
   const historyRef = useRef(history);
-  const baselineRef = useRef(initialGraph());
+  const baselineRef = useRef(cloneGraph(initialGraph.nodes, initialGraph.edges));
   const [hasChanges, setHasChanges] = useState(false);
-  const [isValidationOpen, setIsValidationOpen] = useState(true);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [workflowId, setWorkflowId] = useState<string | null>(initialWorkflowId ?? null);
+  const [workflowName, setWorkflowName] = useState(initialWorkflowName ?? "Untitled workflow");
+  const [savedName, setSavedName] = useState(initialWorkflowName ?? "Untitled workflow");
+  const [revision, setRevision] = useState<number | null>(initialRevision ?? null);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [conflict, setConflict] = useState<{ currentRevision?: number } | null>(null);
+  const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const { screenToFlowPosition } = useReactFlow();
 
   useEffect(() => {
@@ -339,71 +282,76 @@ function WorkflowEditorInner() {
   const nodes = history.present.nodes;
   const edges = history.present.edges;
 
-  const updateDirty = useCallback((graph: GraphState) => {
-    setHasChanges(!sameGraph(graph, baselineRef.current));
+  const commitGraph = useCallback((nextNodes: Node<WorkflowEditorNodeData>[], nextEdges: Edge[]) => {
+    const next = cloneGraph(nextNodes, nextEdges);
+    setHistory((current) => (sameGraph(next, current.present) ? current : {
+      past: [current.present, ...current.past].slice(0, MAX_HISTORY),
+      present: next,
+      future: [],
+    }));
+    setHasChanges(!sameGraph(next, baselineRef.current));
   }, []);
-
-  const commitGraph = useCallback((rawNodes: Node<WorkflowEditorNodeData>[], rawEdges: Edge[]) => {
-    const next = cloneGraph(rawNodes, rawEdges);
-    setHistory((current) => {
-      if (sameGraph(next, current.present)) {
-        return current;
-      }
-      return {
-        past: [current.present, ...current.past].slice(0, MAX_HISTORY),
-        present: next,
-        future: [],
-      };
-    });
-    setHasChanges(true);
-  }, [setHasChanges]);
 
   const undo = useCallback(() => {
     const current = historyRef.current;
     if (current.past.length === 0) return;
-    const previous = current.past[0]!;
+    const previous = current.past[0];
     setHistory({
       past: current.past.slice(1),
       present: previous,
       future: [current.present, ...current.future].slice(0, MAX_HISTORY),
     });
-    updateDirty(previous);
-  }, [updateDirty]);
+    setHasChanges(!sameGraph(previous, baselineRef.current));
+  }, []);
 
   const redo = useCallback(() => {
     const current = historyRef.current;
     if (current.future.length === 0) return;
-    const next = current.future[0]!;
+    const next = current.future[0];
     setHistory({
       past: [current.present, ...current.past].slice(0, MAX_HISTORY),
       present: next,
       future: current.future.slice(1),
     });
-    updateDirty(next);
-  }, [updateDirty]);
+    setHasChanges(!sameGraph(next, baselineRef.current));
+  }, []);
 
-  const updateNodeData = (nodeId: string, patch: Partial<WorkflowEditorNodeData>) => {
-    commitGraph(
-      nodes.map((node) =>
-        node.id === nodeId ? { ...node, data: { ...node.data, ...patch } as WorkflowEditorNodeData } : node,
-      ),
-      edges,
+  const handleNodesChange = useCallback((changes: Parameters<typeof applyNodeChanges>[0]) => {
+    const nextNodes = applyNodeChanges(changes, nodes) as Node<WorkflowEditorNodeData>[];
+    const meaningful = changes.some(
+      (change) =>
+        change.type === "add" ||
+        change.type === "remove" ||
+        (change.type === "position" && (change as { dragging?: boolean }).dragging === false),
     );
-  };
+    if (meaningful) {
+      commitGraph(nextNodes, edges);
+    } else {
+      setHistory((current) => ({ ...current, present: cloneGraph(nextNodes, edges) }));
+      setHasChanges(!sameGraph(cloneGraph(nextNodes, edges), baselineRef.current));
+    }
+  }, [commitGraph, edges, nodes]);
 
-  const updateNodeConfig = (nodeId: string, config: WorkflowNodeConfig) => {
-    const node = nodes.find((item) => item.id === nodeId);
-    if (!node) return;
-    const labelPatch = config.kind === "manualTrigger" ? { label: config.label } : {};
-    const descriptionPatch = config.kind === "manualTrigger" ? { description: config.description } : {};
-    updateNodeData(nodeId, {
-      ...(labelPatch as Partial<WorkflowEditorNodeData>),
-      ...(descriptionPatch as Partial<WorkflowEditorNodeData>),
-      config,
-    });
-  };
+  const handleEdgesChange = useCallback((changes: Parameters<typeof applyEdgeChanges>[0]) => {
+    const nextEdges = applyEdgeChanges(changes, edges);
+    const meaningful = changes.some((change) => change.type === "remove");
+    if (meaningful) {
+      commitGraph(nodes, nextEdges);
+    } else {
+      setHistory((current) => ({ ...current, present: cloneGraph(nodes, nextEdges) }));
+      setHasChanges(!sameGraph(cloneGraph(nodes, nextEdges), baselineRef.current));
+    }
+  }, [commitGraph, edges, nodes]);
 
-  const addNode = (kind: WorkflowNodeType) => {
+  const onConnect = useCallback((connection: Connection) => {
+    if (!connection.source || !connection.target) return;
+    if (connection.source === connection.target) return;
+    if (isDuplicateEdge(edges, connection)) return;
+    if (wouldCreateCycle(edges, connection.source, connection.target)) return;
+    commitGraph(nodes, [...edges, { id: createEdgeId(), ...connection, animated: true }]);
+  }, [commitGraph, edges, nodes]);
+
+  const addNode = useCallback((kind: WorkflowNodeType) => {
     const index = nodes.length;
     commitGraph(
       [
@@ -414,62 +362,23 @@ function WorkflowEditorInner() {
           position: { x: 120 + (index % 4) * 220, y: 96 + Math.floor(index / 4) * 160 },
           data: {
             kind,
-            label: NODE_METADATA[kind].label,
-            description: NODE_METADATA[kind].description,
-            config: DEFAULT_CONFIGURATION[kind],
+            label: kind === "manualTrigger" ? "Manual Trigger" : kind === "httpRequest" ? "HTTP Request" : kind === "condition" ? "Condition" : "Delay",
+            description: "Visual node definition",
+            config: (
+              kind === "manualTrigger"
+                ? { kind, label: "Manual Trigger", description: "Visual node definition" }
+                : kind === "httpRequest"
+                  ? { kind, method: "GET", url: "", headers: [], body: "" }
+                  : kind === "condition"
+                    ? { kind, field: "", operator: "equals", value: "" }
+                    : { kind, amount: 30, unit: "seconds" }
+            ) as WorkflowNodeConfig,
           },
         },
       ],
-      edges as Edge[],
+      edges,
     );
-    const nextNode = nodes[nodes.length]?.id;
-    if (nextNode) setSelectedNodeId(nextNode);
-  };
-
-  const handleNodesChange = useCallback((changes: Parameters<typeof applyNodeChanges>[0]) => {
-    const nextNodes = applyNodeChanges(changes, nodes) as Node<WorkflowEditorNodeData>[];
-    const meaningful = changes.some((change) =>
-      change.type === "add" ||
-      change.type === "remove" ||
-      (change.type === "position" && change.dragging === false),
-    );
-    if (meaningful) {
-      commitGraph(nextNodes, edges);
-    } else {
-      // Non-meaningful interaction; keep present state updated.
-      setHistory((current) => ({
-        ...current,
-        present: cloneGraph(nextNodes, edges),
-      }));
-    }
   }, [commitGraph, edges, nodes]);
-
-  const handleEdgesChange = useCallback((changes: Parameters<typeof applyEdgeChanges>[0]) => {
-    const nextEdges = applyEdgeChanges(changes, edges);
-    const meaningful = changes.some((change) => change.type === "remove");
-    if (meaningful) {
-      commitGraph(nodes, nextEdges);
-    } else {
-      setHistory((current) => ({
-        ...current,
-        present: cloneGraph(nodes, nextEdges),
-      }));
-    }
-  }, [commitGraph, nodes, edges]);
-
-  const onConnect = useCallback(
-    (connection: Connection) => {
-      if (!connection.source || !connection.target) return;
-      if (connection.source === connection.target) return;
-      if (isDuplicateEdge(edges, connection)) return;
-      if (wouldCreateCycle(edges, connection.source, connection.target)) return;
-      commitGraph(nodes, [
-        ...edges,
-        { id: createEdgeId(), ...connection, animated: true },
-      ]);
-    },
-    [commitGraph, edges, nodes],
-  );
 
   const onDragStart = useCallback((event: React.DragEvent<HTMLButtonElement>, kind: WorkflowNodeType) => {
     event.dataTransfer.setData("application/reactflow", kind);
@@ -481,47 +390,191 @@ function WorkflowEditorInner() {
     event.dataTransfer.dropEffect = "move";
   }, []);
 
-  const onDrop = useCallback(
-    (event: React.DragEvent<HTMLDivElement>) => {
-      event.preventDefault();
-      const rawKind = event.dataTransfer.getData("application/reactflow");
-      if (!(rawKind in NODE_METADATA)) return;
-      const kind = rawKind as WorkflowNodeType;
-      const position = screenToFlowPosition({ x: event.clientX, y: event.clientY });
-      const node = createNode(kind);
-      node.position = position;
-      commitGraph([...nodes, node], edges);
-      setSelectedNodeId(node.id);
-    },
-    [commitGraph, edges, nodes, screenToFlowPosition],
-  );
-
-
-  useEffect(() => {
-    const handler = (event: KeyboardEvent) => {
-      const target = event.target as EventTarget | null;
-      const tagName =
-        target instanceof HTMLElement ? target.tagName.toLowerCase() : "";
-      if (tagName === "input" || tagName === "textarea" || tagName === "select") return;
-      const element = target as HTMLElement | null;
-      if (element?.isContentEditable) return;
-      if (!event.ctrlKey && !event.metaKey) return;
-      const key = event.key.toLowerCase();
-      if (key === "z" && !event.shiftKey) {
-        event.preventDefault();
-        undo();
-      } else if ((key === "z" && event.shiftKey) || (event.ctrlKey && key === "y")) {
-        event.preventDefault();
-        redo();
-      }
+  const onDrop = useCallback((event: React.DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    const rawKind = event.dataTransfer.getData("application/reactflow");
+    if (!(rawKind === "manualTrigger" || rawKind === "httpRequest" || rawKind === "condition" || rawKind === "delay")) return;
+    const kind = rawKind as WorkflowNodeType;
+    const position = screenToFlowPosition({ x: event.clientX, y: event.clientY });
+    const node = {
+      id: createNodeId(kind),
+      type: kind,
+      position,
+      data: {
+        kind,
+        label: kind === "manualTrigger" ? "Manual Trigger" : kind === "httpRequest" ? "HTTP Request" : kind === "condition" ? "Condition" : "Delay",
+        description: "Visual node definition",
+        config: (kind === "manualTrigger"
+          ? { kind, label: "Manual Trigger", description: "Visual node definition" }
+          : kind === "httpRequest"
+            ? { kind, method: "GET", url: "", headers: [], body: "" }
+            : kind === "condition"
+              ? { kind, field: "", operator: "equals", value: "" }
+              : { kind, amount: 30, unit: "seconds" }) as WorkflowNodeConfig,
+      },
     };
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
-  }, [redo, undo]);
+    commitGraph([...nodes, node], edges);
+    setSelectedNodeId(node.id);
+  }, [commitGraph, edges, nodes, screenToFlowPosition]);
+
+  const updateNodeData = useCallback((nodeId: string, patch: Partial<WorkflowEditorNodeData>) => {
+    const nextNodes = nodes.map((node) =>
+      node.id === nodeId ? { ...node, data: { ...node.data, ...patch } as WorkflowEditorNodeData } : node,
+    );
+    commitGraph(nextNodes, edges);
+  }, [commitGraph, edges, nodes]);
+
+  const updateNodeConfig = useCallback((nodeId: string, config: WorkflowNodeConfig) => {
+    const node = nodes.find((item) => item.id === nodeId);
+    if (!node) return;
+    const labelPatch = config.kind === "manualTrigger" ? { label: config.label } : {};
+    const descriptionPatch = config.kind === "manualTrigger" ? { description: config.description } : {};
+    updateNodeData(nodeId, {
+      ...(labelPatch as Partial<WorkflowEditorNodeData>),
+      ...(descriptionPatch as Partial<WorkflowEditorNodeData>),
+      config,
+    });
+  }, [nodes, updateNodeData]);
+
+
+  async function saveWorkflow() {
+    const trimmedName = workflowName.trim();
+    if (!trimmedName) {
+      setSaveError("Workflow name is required.");
+      return;
+    }
+    setSaving(true);
+    setSaveError(null);
+    setSaveNotice(null);
+
+    const graph: WorkflowDraftContent = {
+      schemaVersion: 1,
+      nodes: nodes.map(({ id, position, data }) => ({
+        id,
+        type: data.kind,
+        position: { x: position.x, y: position.y },
+        data: { kind: data.kind, label: data.label, description: data.description, config: data.config },
+      })),
+      edges: edges.map(({ id, source, target, sourceHandle, targetHandle }) => ({
+        id, source, target, sourceHandle, targetHandle,
+      })),
+    };
+
+    try {
+      let workflowIdToUse = workflowId;
+      if (!workflowIdToUse) {
+        const createResponse = await fetch("/api/workflows", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ name: trimmedName, description: undefined }),
+        });
+        if (createResponse.status !== 201) {
+          const parsed = (await createResponse.json().catch(() => null)) as { error?: string } | null;
+          throw new Error(parsed?.error ?? "Could not create workflow.");
+        }
+        const created = (await createResponse.json()) as { workflow: { id: string; name: string } };
+        workflowIdToUse = created.workflow.id;
+        setWorkflowId(created.workflow.id);
+        setWorkflowName(created.workflow.name);
+
+        const draftResponse = await fetch(`/api/workflows/${created.workflow.id}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            name: trimmedName,
+            draft: graph,
+          }),
+        });
+        if (!draftResponse.ok) {
+          const parsed = await draftResponse.json().catch(() => null);
+          setSaveError(
+            `Workflow metadata was created, but the draft save failed. Save draft again to retry. Workflow ID: ${created.workflow.id}.`,
+          );
+          void parsed;
+          setSaving(false);
+          return;
+        }
+        const saved = (await draftResponse.json()) as { revision?: number; workflow?: { name?: string } };
+        setRevision(typeof saved.revision === "number" ? saved.revision : null);
+        baselineRef.current = cloneGraph(nodes, edges);
+        setHasChanges(!sameGraph(historyRef.current.present, baselineRef.current));
+
+        if (typeof window !== "undefined") {
+          // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+          window.location.assign(`/workflows/${created.workflow.id}/edit`);
+        }
+        setSaveNotice("Draft saved.");
+      } else {
+        const response = await fetch(`/api/workflows/${workflowId}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            name: trimmedName,
+            draft: graph,
+            ...(revision !== null ? { revision } : {}),
+          }),
+        });
+        const result = (await response.json().catch(() => ({}))) as {
+          error?: string;
+          currentRevision?: number;
+          revision?: number;
+          workflow?: { name?: string };
+        };
+        if (response.status === 409) {
+          setConflict({ currentRevision: result.currentRevision });
+              return;
+        }
+        if (!response.ok) {
+          throw new Error(result.error ?? "Could not save workflow draft.");
+        }
+        setSavedName(result.workflow?.name ?? trimmedName);
+        if (typeof result.revision === "number") setRevision(result.revision);
+        baselineRef.current = cloneGraph(nodes, edges);
+        setHasChanges(!sameGraph(historyRef.current.present, baselineRef.current));
+          setSaveNotice("Draft saved.");
+      }
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : "Could not save workflow draft.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const reloadServerVersion = async () => {
+    if (!workflowId) return;
+    if ((hasChanges || workflowName.trim() !== savedName) && !window.confirm("Reload the server version? Unsaved local changes will be lost.")) {
+      return;
+    }
+    setSaveError(null);
+    try {
+      const response = await fetch(`/api/workflows/${workflowId}`);
+      if (!response.ok) {
+        setSaveError("Could not load the saved workflow.");
+        return;
+      }
+      const result = (await response.json()) as {
+        draft?: unknown;
+        revision?: number | null;
+        workflow?: { name?: string };
+      };
+      const parsed = normalizeWorkflowDraft(result.draft);
+      setHistory({ past: [], present: cloneGraph(parsed.nodes, parsed.edges), future: [] });
+      baselineRef.current = cloneGraph(parsed.nodes, parsed.edges);
+      setSelectedNodeId(null);
+      setWorkflowName(result.workflow?.name ?? workflowName);
+      setSavedName(result.workflow?.name ?? workflowName);
+      setRevision(result.revision ?? null);
+      setHasChanges(false);
+      setSaveNotice("Loaded from server.");
+      setConflict(null);
+    } catch {
+      setSaveError("Could not load the saved workflow. Try again.");
+    }
+  };
+
 
   const validationIssues = useMemo(() => validateWorkflowGraph(nodes, edges), [nodes, edges]);
   const selectedNode = useMemo(() => nodes.find((node) => node.id === selectedNodeId), [nodes, selectedNodeId]);
-
   const validationSeverityByNodeId = useMemo(() => {
     const map = new Map<string, "error" | "warning">();
     for (const issue of validationIssues) {
@@ -557,8 +610,63 @@ function WorkflowEditorInner() {
 
   const isEmpty = nodes.length === 0 && edges.length === 0;
 
+  useEffect(() => {
+    const handler = (event: KeyboardEvent) => {
+      if (event.target instanceof HTMLElement) {
+        const tagName = event.target.tagName.toLowerCase();
+        if (tagName === "input" || tagName === "textarea" || tagName === "select") return;
+        if (event.target.isContentEditable) return;
+      }
+      if (!event.ctrlKey && !event.metaKey) return;
+      const key = event.key.toLowerCase();
+      if (key === "z" && !event.shiftKey) {
+        event.preventDefault();
+        undo();
+      } else if ((key === "z" && event.shiftKey) || (event.ctrlKey && key === "y")) {
+        event.preventDefault();
+        redo();
+      }
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [redo, undo]);
+
   return (
     <div className="grid min-h-[720px] grid-cols-1 gap-4 bg-background/30 p-4 md:grid-cols-[250px_minmax(0,1fr)_360px] md:p-5">
+      <div className="col-span-1 flex flex-col gap-3 rounded-3xl border border-border bg-card/70 p-4 shadow-panel md:col-span-3">
+        <div className="flex flex-col gap-3 md:flex-row">
+          <div className="min-w-0 flex-1">
+            <label className="grid gap-1.5">
+              <span className="text-xs font-medium">Workflow name</span>
+              <Input value={workflowName} onChange={(event) => setWorkflowName(event.target.value)} />
+            </label>
+          </div>
+          <div className="flex items-end gap-2">
+            <button type="button" disabled={saving} onClick={() => { void saveWorkflow(); }} className="inline-flex h-9 items-center rounded-xl bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50">
+              {saving ? "Saving..." : "Save draft"}
+            </button>
+          </div>
+        </div>
+        {workflowId ? <WorkflowPublishing
+          key={workflowId}
+          workflowId={workflowId}
+          revision={revision}
+          canPublish={canPublish}
+          blockedReason={saving ? "Wait for the draft to finish saving." : conflict ? "Reload the server draft before publishing." : hasChanges || workflowName.trim() !== savedName ? "Save draft before publishing." : revision === null ? "Save draft before publishing." : nodes.length === 0 || validationIssues.length > 0 ? "Resolve validation issues before publishing." : null}
+          onConflict={(currentRevision) => setConflict({ currentRevision })}
+        /> : null}
+        {conflict ? (
+          <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs">
+            <p className="font-medium">The server version changed (revision {conflict.currentRevision}).</p>
+            <p className="mt-1">Local changes were not overwritten.</p>
+            <button type="button" className="mt-2 text-foreground underline" onClick={() => void reloadServerVersion()}>
+              Reload server version and discard local changes
+            </button>
+          </div>
+        ) : null}
+        {saveError ? <p className="text-xs text-destructive" role="alert">{saveError}</p> : null}
+        {saveNotice ? <p className="text-xs text-emerald-600" role="status">{saveNotice}</p> : null}
+      </div>
       <aside className="flex flex-col gap-4 rounded-3xl border border-border bg-card/70 p-4 shadow-panel">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
@@ -566,14 +674,20 @@ function WorkflowEditorInner() {
           </p>
           <h2 className="mt-1 text-base font-semibold tracking-tight">Foundational nodes</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Visual definitions only. Execution and persistence are reserved for later phases.
+            Save your draft and publish a version when it is ready. Execution is reserved for a later phase.
           </p>
         </div>
 
         <div className="grid gap-2">
           {NODE_TYPES.map((kind) => {
-            const metadata = NODE_METADATA[kind];
-            const Icon = metadata.icon;
+            const metadata =
+              kind === "manualTrigger"
+                ? { label: "Manual Trigger", description: "Start a run from the FlowForge app." }
+                : kind === "httpRequest"
+                  ? { label: "HTTP Request", description: "Send a request to an endpoint." }
+                  : kind === "condition"
+                    ? { label: "Condition", description: "Branch a run based on a rule." }
+                    : { label: "Delay", description: "Wait before continuing." };
             return (
               <button
                 key={kind}
@@ -583,20 +697,9 @@ function WorkflowEditorInner() {
                 onClick={() => addNode(kind)}
                 className="group flex items-center gap-3 rounded-2xl border border-border bg-card px-3 py-3 text-left transition-colors hover:border-accent hover:bg-accent/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
-                <span
-                  aria-hidden
-                  className={cn(
-                    "flex size-9 shrink-0 items-center justify-center rounded-xl border border-border bg-muted",
-                    metadata.accent,
-                  )}
-                >
-                  <Icon className="size-4" strokeWidth={2} />
-                </span>
                 <span className="min-w-0">
                   <span className="block text-sm font-medium">{metadata.label}</span>
-                  <span className="block text-xs text-muted-foreground">
-                    {metadata.description}
-                  </span>
+                  <span className="block text-xs text-muted-foreground">{metadata.description}</span>
                 </span>
               </button>
             );
@@ -604,14 +707,14 @@ function WorkflowEditorInner() {
         </div>
 
         <div className="rounded-2xl border border-border/70 bg-card/70 px-3 py-3 text-xs text-muted-foreground">
-          <p className="font-medium text-foreground">Editor-only milestone</p>
+          <p className="font-medium text-foreground">Drafts and published versions</p>
           <p className="mt-1">
-            Nodes and edges are local to this view. No save, run, execute, or draft persistence is available yet.
+            Save draft preserves your changes. Publishing creates an immutable snapshot; later edits stay in your draft.
           </p>
         </div>
 
         <section className="rounded-2xl border border-border/70 bg-card/70 p-3 text-xs">
-          <details open={isValidationOpen} onToggle={(event) => setIsValidationOpen(event.currentTarget.open)}>
+          <details open>
             <summary className="cursor-pointer text-sm font-medium text-foreground">
               Validation: {validationIssues.filter((issue) => issue.severity === "error").length} errors,{" "}
               {validationIssues.filter((issue) => issue.severity === "warning").length} warnings
@@ -652,7 +755,6 @@ function WorkflowEditorInner() {
               className="inline-flex h-9 flex-1 items-center justify-center rounded-xl border border-border bg-card text-sm font-medium hover:bg-muted disabled:opacity-40"
               onClick={undo}
             >
-              <Undo2 className="mr-2 size-4" />
               Undo
             </button>
             <button
@@ -663,7 +765,6 @@ function WorkflowEditorInner() {
               className="inline-flex h-9 flex-1 items-center justify-center rounded-xl border border-border bg-card text-sm font-medium hover:bg-muted disabled:opacity-40"
               onClick={redo}
             >
-              <Redo2 className="mr-2 size-4" />
               Redo
             </button>
           </div>
@@ -684,11 +785,9 @@ function WorkflowEditorInner() {
             onConnect={onConnect}
             onDragOver={onDragOver}
             onDrop={onDrop}
-            onSelectionChange={useCallback(
-              ({ nodes: selectedNodes }: { nodes: Node<WorkflowEditorNodeData>[] }) =>
-                setSelectedNodeId(selectedNodes[0]?.id ?? null),
-              [],
-            )}
+            onSelectionChange={({ nodes: selectedNodes }: { nodes: Node<WorkflowEditorNodeData>[] }) =>
+              setSelectedNodeId(selectedNodes[0]?.id ?? null)
+            }
             fitView
             deleteKeyCode={["Delete", "Backspace"]}
             minZoom={0.25}
@@ -702,11 +801,7 @@ function WorkflowEditorInner() {
           >
             <Background variant={BackgroundVariant.Dots} gap={24} size={1} color="var(--border)" />
             <Controls className="!rounded-xl !border !border-border !bg-card !shadow-panel" showInteractive={false} />
-            <MiniMap
-              className="!rounded-xl !border !border-border !bg-card"
-              nodeColor="var(--accent)"
-              maskColor="var(--muted)"
-            />
+            <MiniMap className="!rounded-xl !border !border-border !bg-card" nodeColor="var(--accent)" maskColor="var(--muted)" />
           </ReactFlow>
         </div>
 
@@ -749,41 +844,30 @@ function WorkflowEditorInner() {
   );
 }
 
+
 type ConfigPanelProps = {
   node: Node<WorkflowEditorNodeData>;
+  onFieldFocusChange?: (value: boolean) => void;
   onPatchData: (patch: Partial<WorkflowEditorNodeData>) => void;
   onPatchConfig: (config: WorkflowNodeConfig) => void;
 };
 
 function ConfigPanel({
   node,
+  onFieldFocusChange,
   onPatchData,
   onPatchConfig,
 }: ConfigPanelProps) {
   const config = node.data.config;
-  const parsedConfig = workflowNodeConfigSchemas[config.kind].safeParse(config);
-  const errors = (
-    parsedConfig.success ? {} : parsedConfig.error?.flatten().fieldErrors ?? {}
-  ) as Record<string, string[] | undefined>;
-
-  const errorFor = (field: string): string | undefined => {
-    const issue = errors[field]?.[0];
-    return issue;
-  };
-
-  const patchManual = (patch: Partial<{ label: string; description: string }>) => {
-    onPatchConfig({ ...config, ...patch } as WorkflowNodeConfig);
-  };
-
-  const onFocus = () => undefined;
-  const onBlur = () => undefined;
+  const onFocus = () => onFieldFocusChange?.(true);
+  const onBlur = () => onFieldFocusChange?.(false);
 
   return (
     <div className="space-y-4">
       <section className="grid gap-3">
         <label className="grid gap-1.5">
           <span className="text-xs font-medium">Node type</span>
-          <Input value={NODE_METADATA[node.data.kind].label} disabled />
+          <Input value={config.kind} disabled />
         </label>
         <label className="grid gap-1.5">
           <span className="text-xs font-medium">Node ID</span>
@@ -793,9 +877,7 @@ function ConfigPanel({
           <span className="text-xs font-medium">Label</span>
           <Input
             value={node.data.label}
-            onChange={(event) =>
-              onPatchData({ label: event.target.value })
-            }
+            onChange={(event) => onPatchData({ label: event.target.value })}
             onFocus={onFocus}
             onBlur={onBlur}
           />
@@ -804,9 +886,7 @@ function ConfigPanel({
           <span className="text-xs font-medium">Description</span>
           <Input
             value={node.data.description}
-            onChange={(event) =>
-              onPatchData({ description: event.target.value })
-            }
+            onChange={(event) => onPatchData({ description: event.target.value })}
             onFocus={onFocus}
             onBlur={onBlur}
           />
@@ -818,13 +898,13 @@ function ConfigPanel({
           <span className="text-xs font-medium">Trigger name</span>
           <Input
             value={config.label}
-            onChange={(event) => patchManual({ label: event.target.value })}
+            onChange={(event) =>
+              onPatchConfig({ ...config, label: event.target.value } as WorkflowNodeConfig)
+            }
             onFocus={onFocus}
             onBlur={onBlur}
           />
-          <p className="text-xs text-muted-foreground">
-            Execution starts manually in a later phase.
-          </p>
+          <p className="text-xs text-muted-foreground">Execution starts manually in a later phase.</p>
         </label>
       ) : null}
 
@@ -860,13 +940,7 @@ function ConfigPanel({
               }
               onFocus={onFocus}
               onBlur={onBlur}
-              aria-invalid={Boolean(errorFor("url"))}
             />
-            {errorFor("url") ? (
-              <p className="text-xs text-destructive" role="alert">
-                {errorFor("url")}
-              </p>
-            ) : null}
           </label>
           <label className="grid gap-1.5">
             <span className="text-xs font-medium">Request body</span>
@@ -936,24 +1010,18 @@ function ConfigPanel({
             <span className="text-xs font-medium">Duration</span>
             <Input
               type="number"
-              min="0"
+              min="1"
               value={config.amount}
               onChange={(event) => {
                 const amount = Number(event.target.value);
                 onPatchConfig({
                   ...config,
-                  amount: Number.isFinite(amount) ? amount : Number.NaN,
+                  amount: Number.isFinite(amount) ? amount : 0,
                 } as WorkflowNodeConfig);
               }}
               onFocus={onFocus}
               onBlur={onBlur}
-              aria-invalid={Boolean(errorFor("amount"))}
             />
-            {errorFor("amount") ? (
-              <p className="text-xs text-destructive" role="alert">
-                {errorFor("amount")}
-              </p>
-            ) : null}
           </label>
           <label className="grid gap-1.5">
             <span className="text-xs font-medium">Unit</span>
@@ -978,14 +1046,35 @@ function ConfigPanel({
           </label>
         </>
       ) : null}
+
+      {config.kind === "manualTrigger" ? (
+        <label className="grid gap-1.5">
+          <span className="text-xs font-medium">Trigger name</span>
+          <Input
+            value={config.label}
+            onChange={(event) =>
+              onPatchConfig({ ...config, label: event.target.value } as WorkflowNodeConfig)
+            }
+            onFocus={onFocus}
+            onBlur={onBlur}
+          />
+          <p className="text-xs text-muted-foreground">Execution starts manually in a later phase.</p>
+        </label>
+      ) : null}
     </div>
   );
 }
 
-export function WorkflowEditor() {
+export function WorkflowEditor(props: WorkflowEditorProps) {
   return (
     <ReactFlowProvider>
-      <WorkflowEditorInner />
+      <WorkflowEditorInner
+        workflowId={props.workflowId}
+        workflowName={props.workflowName}
+        initialDraft={props.initialDraft}
+        initialRevision={props.initialRevision}
+        canPublish={props.canPublish}
+      />
     </ReactFlowProvider>
   );
 }
