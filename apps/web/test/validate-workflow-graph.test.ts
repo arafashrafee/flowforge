@@ -58,6 +58,28 @@ describe("validateWorkflowGraph", () => {
     expect(issues.some((issue) => issue.code === "invalid-configuration" && issue.nodeIds?.includes("http"))).toBe(true);
   });
 
+  it("rejects non-HTTP protocols in HTTP Request nodes", () => {
+    const invalid = node("http", "httpRequest");
+    invalid.data.config = {
+      kind: "httpRequest",
+      method: "GET",
+      url: "file:///etc/hosts",
+      headers: [],
+      body: "",
+    };
+
+    expect(validateWorkflowGraph([invalid], [])).toContainEqual(
+      expect.objectContaining({ code: "invalid-configuration", nodeIds: ["http"] }),
+    );
+  });
+
+  it("reports an unknown node kind that shadows an object property", () => {
+    const invalid = node("invalid", "constructor" as WorkflowEditorNodeData["kind"]);
+    expect(validateWorkflowGraph([invalid], [])).toContainEqual(
+      expect.objectContaining({ code: "unknown-node-type", nodeIds: ["invalid"] }),
+    );
+  });
+
   it("reports a self connection", () => {
     const issues = validateWorkflowGraph(
       [node("trigger", "manualTrigger")],

@@ -14,9 +14,6 @@ const ROOT = fileURLToPath(new URL("../../../..", import.meta.url));
 export const TEST_DB_NAME = "flowforge_test";
 export const ADMIN_DB_NAME = "postgres";
 
-/** Unquoted container/service name used by the repo's docker-compose.yml. */
-export const POSTGRES_CONTAINER = "flowforge-postgres-1";
-
 // Never echo credentials into logs/errors.
 const REDACTED = "<redacted>";
 
@@ -41,9 +38,14 @@ export function testDatabaseUrl(): string {
   return replaceDatabaseName(process.env.DATABASE_URL, TEST_DB_NAME);
 }
 
+/** Owner connection for migrations; falls back to the local development connection. */
+export function testDatabaseOwnerUrl(): string {
+  return replaceDatabaseName(process.env.DATABASE_OWNER_URL ?? process.env.DATABASE_URL, TEST_DB_NAME);
+}
+
 /** URL to the server's default maintenance database (for CREATE DATABASE). */
 export function adminDatabaseUrl(): string {
-  const admin = new URL(replaceDatabaseName(process.env.DATABASE_URL, ADMIN_DB_NAME));
+  const admin = new URL(replaceDatabaseName(process.env.DATABASE_OWNER_URL ?? process.env.DATABASE_URL, ADMIN_DB_NAME));
   // Schema param belongs to Prisma, not psql/pg clients.
   admin.searchParams.delete("schema");
   return admin.toString();

@@ -1,6 +1,6 @@
 import "./integration/bootstrap";
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 import { testDatabaseUrl } from "./integration/database";
 import { clearAuthRateLimits } from "@/lib/server/rate-limit";
@@ -91,7 +91,7 @@ async function login(email: string): Promise<CookieJar> {
   return jar;
 }
 
-beforeAll(async () => {
+beforeEach(async () => {
   await flush();
 });
 

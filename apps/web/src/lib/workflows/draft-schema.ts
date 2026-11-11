@@ -24,7 +24,9 @@ export const manualTriggerConfigSchema = z.object({
 export const httpRequestConfigSchema = z.object({
   kind: z.literal("httpRequest"),
   method: z.enum(httpMethods),
-  url: z.string().trim().min(1).max(2048).url("Enter a valid HTTP(S) URL."),
+  url: z.string().trim().min(1).max(2048)
+    .url("Enter a valid HTTP(S) URL.")
+    .regex(/^https?:\/\//i, "Enter a valid HTTP(S) URL."),
   headers: z.array(
     z.object({
       key: z.string().trim().max(120),

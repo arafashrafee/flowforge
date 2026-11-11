@@ -1,6 +1,6 @@
 import "./integration/bootstrap";
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 import { testDatabaseUrl } from "./integration/database";
 import { clearAuthRateLimits } from "@/lib/server/rate-limit";
@@ -103,7 +103,7 @@ async function saveDraft(jar: CookieJar, workflowId: string, nodes: unknown[], r
   });
 }
 
-beforeAll(async () => {
+beforeEach(async () => {
   await flush();
 });
 
@@ -117,6 +117,47 @@ afterAll(async () => {
 });
 
 describe("workflow versioning and publishing", () => {
+  it("denies publishing to a MEMBER even with a valid draft", async () => {
+    const email = randomEmail("publish-member-denied");
+    const account = await registerAccount(email);
+    const jar = await login(email);
+
+    const create = await jarFetch(jar, "/api/workflows", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "Member Publish Denial" }),
+    });
+    const workflow = (await create.json()) as { workflow: { id: string } };
+    trackedWorkflowIds.push(workflow.workflow.id);
+
+    const node = {
+      id: "trigger-member",
+      type: "manualTrigger",
+      position: { x: 20, y: 30 },
+      data: {
+        kind: "manualTrigger",
+        label: "Manual Trigger",
+        description: "Start",
+        config: { kind: "manualTrigger", label: "Manual Trigger", description: "Start" },
+      },
+    };
+    const saved = await saveDraft(jar, workflow.workflow.id, [node], 1);
+    expect(saved.status).toBe(200);
+
+    await db.organizationMember.updateMany({
+      where: { userId: account.userId, organizationId: account.organizationId },
+      data: { role: "MEMBER" },
+    });
+
+    const release = await jarFetch(jar, `/api/workflows/${workflow.workflow.id}/publish`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ revision: 1 }),
+    });
+    expect(release.status).toBe(403);
+    expect(await db.workflowPublished.count({ where: { workflowId: workflow.workflow.id } })).toBe(0);
+  });
+
   it("publishes a valid draft and creates an immutable version", async () => {
     const email = randomEmail("publish-valid");
     await registerAccount(email);

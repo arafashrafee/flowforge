@@ -33,7 +33,6 @@ export const MEMBER_PERMISSIONS: readonly Permission[] = [
   "organization:read",
   "workflow:read",
   "workflow:write",
-  "workflow:publish",
   "workflow:delete",
 ];
 

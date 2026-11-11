@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useContext, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   Background,
@@ -73,7 +73,6 @@ type GraphState = {
 function cloneNode(node: Node<WorkflowEditorNodeData>): Node<WorkflowEditorNodeData> {
   return {
     ...node,
-    selected: false,
     data: {
       ...node.data,
       config: structuredClone(node.data.config),
@@ -181,6 +180,20 @@ function WorkflowCard({ data, selected, validationSeverity }: { data: WorkflowEd
   );
 }
 
+const ValidationSeverityContext = createContext<ReadonlyMap<string, "error" | "warning">>(new Map());
+
+function WorkflowNode(props: { id: string; data: WorkflowEditorNodeData; selected?: boolean }) {
+  const severities = useContext(ValidationSeverityContext);
+  return <WorkflowCard {...props} validationSeverity={severities.get(props.id)} />;
+}
+
+const workflowNodeTypes = {
+  manualTrigger: WorkflowNode,
+  httpRequest: WorkflowNode,
+  condition: WorkflowNode,
+  delay: WorkflowNode,
+};
+
 function createNodeId(kind: WorkflowNodeType): string {
   const unique = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
     ? crypto.randomUUID()
@@ -263,6 +276,7 @@ function WorkflowEditorInner({
   });
   const historyRef = useRef(history);
   const baselineRef = useRef(cloneGraph(initialGraph.nodes, initialGraph.edges));
+  const dragStartRef = useRef<GraphState | null>(null);
   const [hasChanges, setHasChanges] = useState(false);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [workflowId, setWorkflowId] = useState<string | null>(initialWorkflowId ?? null);
@@ -316,21 +330,33 @@ function WorkflowEditorInner({
     setHasChanges(!sameGraph(next, baselineRef.current));
   }, []);
 
+  const handleNodeDragStart = useCallback(() => {
+    const current = historyRef.current.present;
+    dragStartRef.current = cloneGraph(current.nodes, current.edges);
+  }, []);
+
   const handleNodesChange = useCallback((changes: Parameters<typeof applyNodeChanges>[0]) => {
-    const nextNodes = applyNodeChanges(changes, nodes) as Node<WorkflowEditorNodeData>[];
-    const meaningful = changes.some(
-      (change) =>
-        change.type === "add" ||
-        change.type === "remove" ||
-        (change.type === "position" && (change as { dragging?: boolean }).dragging === false),
-    );
-    if (meaningful) {
-      commitGraph(nextNodes, edges);
-    } else {
-      setHistory((current) => ({ ...current, present: cloneGraph(nextNodes, edges) }));
-      setHasChanges(!sameGraph(cloneGraph(nextNodes, edges), baselineRef.current));
-    }
-  }, [commitGraph, edges, nodes]);
+    const completesDrag = changes.some((change) => change.type === "position" && change.dragging === false);
+    const dragStart = completesDrag ? dragStartRef.current : null;
+    if (completesDrag) dragStartRef.current = null;
+    const meaningful = changes.some((change) => change.type === "add" || change.type === "remove") || completesDrag;
+
+    const current = historyRef.current.present;
+    const nextNodes = applyNodeChanges(changes, current.nodes) as Node<WorkflowEditorNodeData>[];
+    const next = cloneGraph(nextNodes, current.edges);
+    setHistory((state) => {
+      const latestNodes = applyNodeChanges(changes, state.present.nodes) as Node<WorkflowEditorNodeData>[];
+      const latest = cloneGraph(latestNodes, state.present.edges);
+      const previous = dragStart ?? state.present;
+      if (!meaningful || sameGraph(latest, previous)) return { ...state, present: latest };
+      return {
+        past: [previous, ...state.past].slice(0, MAX_HISTORY),
+        present: latest,
+        future: [],
+      };
+    });
+    setHasChanges(!sameGraph(next, baselineRef.current));
+  }, []);
 
   const handleEdgesChange = useCallback((changes: Parameters<typeof applyEdgeChanges>[0]) => {
     const nextEdges = applyEdgeChanges(changes, edges);
@@ -590,24 +616,6 @@ function WorkflowEditorInner({
     return map;
   }, [validationIssues]);
 
-  const memoizedNodeTypes = useMemo(
-    () => ({
-      manualTrigger: (props: { id: string; data: WorkflowEditorNodeData; selected?: boolean }) => (
-        <WorkflowCard {...props} validationSeverity={validationSeverityByNodeId.get(props.id)} />
-      ),
-      httpRequest: (props: { id: string; data: WorkflowEditorNodeData; selected?: boolean }) => (
-        <WorkflowCard {...props} validationSeverity={validationSeverityByNodeId.get(props.id)} />
-      ),
-      condition: (props: { id: string; data: WorkflowEditorNodeData; selected?: boolean }) => (
-        <WorkflowCard {...props} validationSeverity={validationSeverityByNodeId.get(props.id)} />
-      ),
-      delay: (props: { id: string; data: WorkflowEditorNodeData; selected?: boolean }) => (
-        <WorkflowCard {...props} validationSeverity={validationSeverityByNodeId.get(props.id)} />
-      ),
-    }),
-    [validationSeverityByNodeId],
-  );
-
   const isEmpty = nodes.length === 0 && edges.length === 0;
 
   useEffect(() => {
@@ -776,10 +784,12 @@ function WorkflowEditorInner({
 
       <section className="relative min-h-[640px] min-w-0 overflow-hidden rounded-3xl border border-border bg-background/40 shadow-panel">
         <div className="absolute inset-0">
+          <ValidationSeverityContext.Provider value={validationSeverityByNodeId}>
           <ReactFlow
             nodes={nodes}
             edges={edges}
-            nodeTypes={memoizedNodeTypes}
+            nodeTypes={workflowNodeTypes}
+            onNodeDragStart={handleNodeDragStart}
             onNodesChange={handleNodesChange}
             onEdgesChange={handleEdgesChange}
             onConnect={onConnect}
@@ -803,6 +813,7 @@ function WorkflowEditorInner({
             <Controls className="!rounded-xl !border !border-border !bg-card !shadow-panel" showInteractive={false} />
             <MiniMap className="!rounded-xl !border !border-border !bg-card" nodeColor="var(--accent)" maskColor="var(--muted)" />
           </ReactFlow>
+          </ValidationSeverityContext.Provider>
         </div>
 
         {isEmpty ? (
