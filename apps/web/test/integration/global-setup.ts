@@ -1,22 +1,21 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { URL } from "node:url";
+import { PrismaClient } from "@flowforge/db";
 
 import "./bootstrap";
 
 import {
-  ADMIN_DB_NAME,
-  POSTGRES_CONTAINER,
   ROOT,
   TEST_DB_NAME,
   adminDatabaseUrl,
   testDatabaseUrl,
+  testDatabaseOwnerUrl,
 } from "./database";
 
 /**
  * Integration suite global setup.
  *
- * 1. Provisions the ISOLATED test database (`flowforge_test`) inside the
- *    compose Postgres container (idempotent). The development database
+ * 1. Provisions the ISOLATED test database (`flowforge_test`) using the configured
+ *    PostgreSQL connection (idempotent). The development database
  *    (`flowforge`) is never migrated, written to, or reset here.
  * 2. Applies Prisma migrations to the test database only
  *    (`prisma migrate deploy` with DATABASE_URL pointed at the test one).
@@ -42,39 +41,30 @@ function log(line: string): void {
   if (process.env.VITEST_DEBUG) process.stdout.write(`[web:3100] ${line}\n`);
 }
 
-/** Creates the test database if it does not exist. Requires the compose Postgres container. */
-function ensureTestDatabase(): void {
-  const admin = new URL(adminDatabaseUrl());
-  const user = decodeURIComponent(admin.username);
-  const password = decodeURIComponent(admin.password);
+/** Creates only the isolated test database, without depending on Docker or psql. */
+export async function ensureTestDatabase(): Promise<void> {
+  const admin = new PrismaClient({ datasources: { db: { url: adminDatabaseUrl() } } });
+  try {
+    const existing = await admin.$queryRaw<{ datname: string }[]>`
+      SELECT datname FROM pg_database WHERE datname = ${TEST_DB_NAME}
+    `;
+    if (existing.length > 0) return;
 
-  const psql = (args: string[]): string => {
-    const result = spawnSync("docker", ["exec", POSTGRES_CONTAINER, "psql", "-U", user, "-d", ADMIN_DB_NAME, ...args], {
-      // PGPASSWORD scoped to the child only.
-      env: { ...process.env, PGPASSWORD: password },
-      encoding: "utf8",
-    });
-    if (result.error) {
-      throw new Error(
-        `Could not run psql inside ${POSTGRES_CONTAINER} (is docker compose up?). ${result.error.message}`,
-      );
-    }
-    if (result.status !== 0) {
-      throw new Error(`psql failed (status ${result.status}): ${result.stderr}`);
-    }
-    return result.stdout;
-  };
-
-  const existing = psql(["-tAc", `SELECT 1 FROM pg_database WHERE datname = '${TEST_DB_NAME}'`]);
-  if (existing.trim() === "1") return;
-
-  psql(["-tAc", `CREATE DATABASE "${TEST_DB_NAME}"`]);
-  log(`test database ${TEST_DB_NAME} created`);
+    // Fixed identifier, never derived from user input. CREATE DATABASE cannot
+    // run inside a transaction or use a parameter for its identifier.
+    await admin.$executeRawUnsafe('CREATE DATABASE "flowforge_test"');
+    log(`test database ${TEST_DB_NAME} created`);
+  } catch {
+    // Driver errors may include connection details; keep credentials out of logs.
+    throw new Error("Could not provision flowforge_test. Check the configured PostgreSQL owner connection and CREATEDB permission.");
+  } finally {
+    await admin.$disconnect();
+  }
 }
 
 /** `prisma migrate deploy` strictly against the test database. */
 function applyTestMigrations(): void {
-  const testUrl = testDatabaseUrl();
+  const testUrl = testDatabaseOwnerUrl();
   const result = spawnSync(
     "pnpm",
     [
@@ -104,7 +94,7 @@ function applyTestMigrations(): void {
 }
 
 export async function setup(): Promise<void> {
-  ensureTestDatabase();
+  await ensureTestDatabase();
   applyTestMigrations();
 
   child = spawn(
