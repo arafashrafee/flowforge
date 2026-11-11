@@ -3,8 +3,12 @@ import type { PropsWithChildren } from "react";
 
 import { Sidebar } from "@/components/app-shell/sidebar";
 import { TopBar } from "@/components/app-shell/topbar";
+import { connection } from "next/server";
 import { requireOrganizationMembership } from "@/lib/server/authorization";
 import { listWorkspacesForUser } from "@/lib/server/repositories/organizations";
+import type { WorkspaceSummary } from "@/lib/server/repositories/organizations";
+import type { OrganizationContext } from "@/lib/server/authorization";
+import type { SessionUser } from "@/lib/server/auth-service";
 import { Skeleton } from "@/components/ui/skeleton";
 import { initialsFor, requireUser } from "@/lib/server/session";
 
@@ -22,18 +26,42 @@ const NAV_PLACEHOLDERS = [0, 1, 2, 3, 4, 5, 6, 7] as const;
  * the skeleton fallback streams in — protected children never render for
  * anonymous visitors.
  */
-export default function DashboardLayout({ children }: PropsWithChildren) {
+export const instant = false;
+
+export default async function DashboardLayout({ children }: PropsWithChildren) {
+  // Ensure the dashboard is never partially prerendered as a static shell.
+  // This guarantees that protected tree content is not streamed before live
+  // authentication and tenant authorization are evaluated.
+  await connection();
+
+  // Resolve live identity and authorization before returning any component tree.
+  // This removes the suspended authenticated page payload from the fallback.
+  const [user, context] = await Promise.all([requireUser(), requireOrganizationMembership()]);
+  const workspaces = await listWorkspacesForUser(context.userId, context.organizationId);
+
   return (
     <Suspense fallback={<DashboardShellFallback />}>
-      <AuthorizedShell>{children}</AuthorizedShell>
+      <AuthorizedShell
+        user={user}
+        context={context}
+        workspaces={workspaces}
+      >
+        {children}
+      </AuthorizedShell>
     </Suspense>
   );
 }
 
-async function AuthorizedShell({ children }: PropsWithChildren) {
-  const [user, context] = await Promise.all([requireUser(), requireOrganizationMembership()]);
-  const workspaces = await listWorkspacesForUser(context.userId, context.organizationId);
-
+async function AuthorizedShell({
+  children,
+  user,
+  context,
+  workspaces,
+}: PropsWithChildren & {
+  user: SessionUser;
+  context: OrganizationContext;
+  workspaces: WorkspaceSummary[];
+}) {
   return (
     <div className="flex min-h-dvh w-full">
       <Sidebar organizationName={user.organizationName} />

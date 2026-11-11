@@ -68,3 +68,5 @@ jobs:
           appendFileSync(process.env.GITHUB_ENV, "AUTH_SECRET=" + secret + "\n");
           NODE
       - run: pnpm test
+      - run: pnpm build
+      - run: pnpm --filter web exec node --test test/production-auth-rate-limit.mjs

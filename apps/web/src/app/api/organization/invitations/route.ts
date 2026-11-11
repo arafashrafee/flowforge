@@ -120,7 +120,7 @@ export async function POST(request: NextRequest): Promise<Response> {
   };
   if (!deliveryResult.ok) payload.emailError = deliveryResult.error;
 
-  if (process.env.NODE_ENV !== "production") {
+  if (isLocalInvitationDevelopmentMode()) {
     payload.inviteUrl = inviteUrl;
     payload.token = result.inviteToken;
   }

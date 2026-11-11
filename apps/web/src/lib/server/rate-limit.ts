@@ -9,9 +9,8 @@ import type Redis from "ioredis";
  *    (`rl:*`) so cleanup never touches BullMQ state.
  *  - Identities (emails, IPs) are SHA-256 hashed into the key — PII never
  *    lands in Redis.
- *  - Fail-open: if Redis is unavailable, requests are allowed and the outage
- *    is logged. Bricking all logins on a cache hiccup is worse than briefly
- *    unenforced limits; the log line is the alert hook.
+ *  - When Redis is unavailable, login and signup fail closed. Invitation
+ *    endpoints retain their existing fail-open behavior.
  *
  * Buckets (per scope):
  *  - loginEmail  — 5 attempts / minute  per normalized email
@@ -30,6 +29,19 @@ export const AUTH_RATE_LIMITS = {
 
 export type RateScope = keyof typeof AUTH_RATE_LIMITS;
 
+const INCREMENT_WITH_EXPIRY = `
+  local count = redis.call('INCR', KEYS[1])
+  local ttl = redis.call('TTL', KEYS[1])
+  if ttl < 0 then
+    redis.call('EXPIRE', KEYS[1], ARGV[1])
+    ttl = tonumber(ARGV[1])
+  end
+  if count <= tonumber(ARGV[2]) then return 0 end
+  return math.max(ttl, 1)
+`;
+
+export const AUTH_LIMIT_UNAVAILABLE = "Authentication is temporarily unavailable. Please try again.";
+
 const KEY_SALT = "flowforge:auth:v1";
 
 /** Stable, PII-free Redis key for a scoped identity. */
@@ -40,61 +52,33 @@ export function rateLimitKey(scope: RateScope, identity: string): string {
   return `rl:${scope}:${digest}`;
 }
 
-/**
- * Extract a client IP from proxy headers. In production the app must sit
- * behind a proxy/load balancer that sets X-Forwarded-For (or X-Real-IP);
- * otherwise every request shares the "unknown" bucket.
- */
-export function clientIpFromHeader(
-  forwarded: string | null | undefined,
-  realIp?: string | null,
-): string {
-  if (forwarded) {
-    // X-Forwarded-For is a comma list; the leftmost entry is the client.
-    const first = forwarded.split(",")[0]?.trim() ?? "";
-    if (first.length > 0) return first.toLowerCase();
-  }
-  if (realIp) {
-    const trimmed = realIp.trim();
-    if (trimmed.length > 0) return trimmed.toLowerCase();
-  }
-  return "unknown";
-}
-
 export type ConsumeResult = {
   allowed: boolean;
+  unavailable?: true;
   /** Seconds until the window resets — for the Retry-After header. */
   retryAfterSeconds: number;
 };
 
 // Lazily created client so a module import never opens a connection.
-let redisPromise: Promise<Redis | null> | null = null;
+let redisPromise: Promise<Redis> | null = null;
 
-async function getRedisClient(): Promise<Redis | null> {
-  if (!redisPromise) {
-    redisPromise = (async () => {
-      try {
-        const [{ default: RedisCtor }, { getWebEnv }] = await Promise.all([
-          import("ioredis"),
-          import("./env"),
-        ]);
-        const client = new RedisCtor(getWebEnv().REDIS_URL, {
-          // Fail individual commands fast; the connection retries in the
-          // background so the limiter recovers without a process restart.
-          maxRetriesPerRequest: 1,
-          connectTimeout: 2_500,
-          retryStrategy: (attempts) => Math.min(attempts * 500, 5_000),
-        });
-        client.on("error", (error) => {
-          console.error("[auth] rate limiter redis error:", error.message);
-        });
-        return client;
-      } catch (error) {
-        console.error("[auth] rate limiter unavailable (failing open):", error);
-        return null;
-      }
-    })();
-  }
+function getRedisClient(): Promise<Redis> {
+  redisPromise ??= (async () => {
+    const [{ default: RedisCtor }, { getWebEnv }] = await Promise.all([
+      import("ioredis"),
+      import("./env"),
+    ]);
+    const client = new RedisCtor(getWebEnv().REDIS_URL, {
+      maxRetriesPerRequest: 1,
+      connectTimeout: 2_500,
+      commandTimeout: 2_500,
+      retryStrategy: (attempts) => Math.min(attempts * 500, 5_000),
+    });
+    client.on("error", (error) => {
+      console.error("[auth] rate limiter redis error:", error.name);
+    });
+    return client;
+  })();
   return redisPromise;
 }
 
@@ -106,35 +90,33 @@ export async function consumeRateLimit(
   const params = AUTH_RATE_LIMITS[scope];
   try {
     const redis = await getRedisClient();
-    if (!redis) return { allowed: true, retryAfterSeconds: 0 };
-
-    const key = rateLimitKey(scope, identity);
-    const count = await redis.incr(key);
-    if (count === 1) {
-      await redis.expire(key, params.windowSeconds);
+    const retryAfterSeconds = await redis.eval(
+      INCREMENT_WITH_EXPIRY,
+      1,
+      rateLimitKey(scope, identity),
+      params.windowSeconds,
+      params.limit,
+    );
+    if (typeof retryAfterSeconds !== "number") {
+      throw new Error("Unexpected rate limiter response");
     }
-
-    if (count <= params.limit) {
-      return { allowed: true, retryAfterSeconds: 0 };
-    }
-
-    const ttl = await redis.ttl(key);
-    return {
-      allowed: false,
-      retryAfterSeconds: ttl > 0 ? ttl : params.windowSeconds,
-    };
+    return { allowed: retryAfterSeconds === 0, retryAfterSeconds };
   } catch (error) {
-    console.error("[auth] rate limiter error (failing open):", error);
+    console.error("[auth] rate limiter unavailable:", error instanceof Error ? error.name : "unknown");
+    if (scope === "loginIp" || scope === "loginEmail" || scope === "register") {
+      return { allowed: false, unavailable: true, retryAfterSeconds: 5 };
+    }
     return { allowed: true, retryAfterSeconds: 0 };
   }
 }
 
-/** Uniform 429 response for auth endpoints that exhausted their bucket. */
-export function rateLimitedResponse(retryAfterSeconds: number): Response {
+/** Uniform response for exhausted quotas and authentication limiter outages. */
+export function rateLimitedResponse(retryAfterSeconds: number, unavailable = false): Response {
+  const error = unavailable ? AUTH_LIMIT_UNAVAILABLE : "Too many requests. Please wait and try again.";
   return new Response(
-    JSON.stringify({ error: "Too many requests. Please wait and try again." }),
+    JSON.stringify({ error }),
     {
-      status: 429,
+      status: unavailable ? 503 : 429,
       headers: {
         "content-type": "application/json",
         "retry-after": String(Math.max(1, retryAfterSeconds)),

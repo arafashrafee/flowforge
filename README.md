@@ -77,3 +77,24 @@ docker compose exec redis redis-cli get flowforge:worker:health
 - Worker runs "type: module" ESM with NodeNext module resolution; relative imports use `.js` extensions.
 - Worker `start` scripts execute TypeScript through `tsx`; compiled container packaging lands in Phase 6.
 - Do not commit `.env*` (only `.env.example`); no real credentials anywhere.
+
+## Production client IPs
+
+Build with `pnpm build` and launch the web service with `pnpm --filter web start`.
+The web server reads the socket before passing the request to Next.js, so
+use this entry point for both deployment modes.
+
+- `TRUST_PROXY=false` (default) is for clients that connect directly. The
+  rate limiter uses their TCP source addresses.
+- `TRUST_PROXY=true` is for a reverse proxy that directly receives client
+  connections. Set `TRUSTED_PROXY_IPS` to the comma-separated, exact source IPs
+  that FlowForge sees from that proxy. Reserve those addresses for the ingress.
+  Configure the proxy to **overwrite** `X-FlowForge-Client-IP` with the
+  client's socket IP on every request. For NGINX terminating client
+  connections, put `proxy_set_header X-FlowForge-Client-IP $remote_addr;` in
+  the proxying location and keep header-based real-IP rewriting disabled there.
+  Route health checks through the configured ingress.
+
+FlowForge ignores `X-Forwarded-For` and `X-Real-IP` for rate limiting. Proxy
+mode rejects requests from other socket peers and requests with a missing,
+malformed, or multi-value client address.
