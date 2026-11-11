@@ -44,6 +44,8 @@ export default defineWorkspace([
       globals: true,
       include: ["test/**/*.integration.test.ts"],
       globalSetup: ["./test/integration/global-setup.ts"],
+      pool: "forks",
+      poolOptions: { forks: { singleFork: true } },
       testTimeout: 60_000,
       hookTimeout: 300_000,
     },

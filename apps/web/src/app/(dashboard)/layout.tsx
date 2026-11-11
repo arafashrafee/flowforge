@@ -3,6 +3,8 @@ import type { PropsWithChildren } from "react";
 
 import { Sidebar } from "@/components/app-shell/sidebar";
 import { TopBar } from "@/components/app-shell/topbar";
+import { requireOrganizationMembership } from "@/lib/server/authorization";
+import { listWorkspacesForUser } from "@/lib/server/repositories/organizations";
 import { Skeleton } from "@/components/ui/skeleton";
 import { initialsFor, requireUser } from "@/lib/server/session";
 
@@ -29,7 +31,8 @@ export default function DashboardLayout({ children }: PropsWithChildren) {
 }
 
 async function AuthorizedShell({ children }: PropsWithChildren) {
-  const user = await requireUser();
+  const [user, context] = await Promise.all([requireUser(), requireOrganizationMembership()]);
+  const workspaces = await listWorkspacesForUser(context.userId, context.organizationId);
 
   return (
     <div className="flex min-h-dvh w-full">
@@ -39,6 +42,9 @@ async function AuthorizedShell({ children }: PropsWithChildren) {
           user={{ name: user.name, email: user.email, role: user.role }}
           organizationName={user.organizationName}
           initials={initialsFor(user)}
+          workspaces={workspaces}
+          activeWorkspaceId={context.organizationId}
+          activeWorkspaceRole={context.role}
         />
         <main
           id="main-content"

@@ -26,26 +26,46 @@ const USER_SELECT = {
   name: true,
   role: true,
   organizationId: true,
+  activeOrganizationId: true,
   organization: { select: { name: true } },
+  // Phase 1B-A2: live membership resolution. Never trust the stored user role
+  // or a JWT claim for authorization; the matching OrganizationMember row is
+  // the source of truth for the effective tenant and role.
+  memberships: {
+    select: {
+      organizationId: true,
+      role: true,
+      organization: { select: { name: true } },
+    },
+  },
 } satisfies Prisma.UserSelect;
 
-type UserWithOrg = {
-  id: string;
-  email: string;
-  name: string | null;
-  role: UserRole;
-  organizationId: string;
-  organization: { name: string };
-};
+type UserWithMembership = Prisma.UserGetPayload<{ select: typeof USER_SELECT }>;
 
-function toSessionUser(user: UserWithOrg): SessionUser {
+/**
+ * Resolve the effective tenant + role from a verified OrganizationMember row.
+ * A user row alone is never enough: the membership must exist for the user's
+ * current organizationId. Returns `null` when membership is missing/revoked.
+ */
+function toSessionUser(user: UserWithMembership): SessionUser | null {
+  // Account-wide active workspace. Never trust JWT or client selection; verify
+  // the active candidate against a live membership row.
+  const organizationId =
+    user.activeOrganizationId ?? user.organizationId;
+  const membership =
+    user.memberships.find((row) => row.organizationId === organizationId) ??
+    user.memberships[0] ??
+    null;
+  if (!membership) return null;
+
   return {
     id: user.id,
     email: user.email,
     name: user.name,
-    role: user.role,
-    organizationId: user.organizationId,
-    organizationName: user.organization.name,
+    // Effective role comes from the membership, never User.role or JWT role.
+    role: membership.role,
+    organizationId: membership.organizationId,
+    organizationName: membership.organization.name,
   };
 }
 
@@ -91,8 +111,17 @@ export async function registerUser(
           passwordHash,
           role: "ADMIN",
           organizationId: organization.id,
+          activeOrganizationId: organization.id,
         },
         select: USER_SELECT,
+      });
+      // Phase 1B-A1: explicit membership row alongside the legacy user fields.
+      await tx.organizationMember.create({
+        data: {
+          userId: user.id,
+          organizationId: organization.id,
+          role: "ADMIN",
+        },
       });
       return { user, organizationName: organization.name };
     });
@@ -156,11 +185,48 @@ export async function verifyCredentials(
   return toSessionUser(user);
 }
 
+export type CurrentOrganizationContext = {
+  userId: string;
+  organizationId: string;
+  role: UserRole;
+};
+
+/**
+ * Live, authoritative organization context for an authenticated user.
+ *
+ * Reads the membership row after the user lookup, so revoked memberships are
+ * reflected immediately. Never falls back to `User.role` or client input.
+ */
+export async function findCurrentOrganizationContext(
+  userId: string,
+): Promise<CurrentOrganizationContext | null> {
+  const user = await db.user.findUnique({
+    where: { id: userId },
+    select: USER_SELECT,
+  });
+  if (!user) return null;
+
+  const organizationId =
+    user.activeOrganizationId ?? user.organizationId;
+  const membership =
+    user.memberships.find((row) => row.organizationId === organizationId) ??
+    user.memberships[0] ??
+    null;
+  if (!membership) return null;
+
+  return {
+    userId: user.id,
+    organizationId: membership.organizationId,
+    role: membership.role,
+  };
+}
+
 /** Live lookup of the session identity — used by the request-time session DAL. */
 export async function findUserById(id: string): Promise<SessionUser | null> {
   const user = await db.user.findUnique({
     where: { id },
     select: USER_SELECT,
   });
-  return user ? toSessionUser(user) : null;
+  const result = user ? toSessionUser(user) : null;
+  return result;
 }

@@ -29,3 +29,16 @@ services:
       node -e "require('http').createServer((req,res)=>{const u=req.url;if(u==='/ok'){res.end(JSON.stringify({ok:true}))}else if(u==='/500'){res.statusCode=500;res.end('err')}else if(u==='/slow'){setTimeout(()=>res.end(JSON.stringify({ok:'slow'})),2000)}else if(u==='/flaky'){req.__c=(req.__c||0)+1;if(req.__c<3){res.statusCode=500;res.end('flaky')}else{res.end(JSON.stringify({ok:'flaky-200'}))}}else{res.end(JSON.stringify({ok:true}))}}).listen(3001)"
     ports:
       - "3001:3001"
+  mailpit:
+    image: axllent/mailpit:v1.28
+    environment:
+      MP_SMTP_AUTH_ACCEPT_ANY: "1"
+      MP_SMTP_AUTH_ALLOW_INSECURE: "1"
+    ports:
+      - "127.0.0.1:8025:8025"
+      - "127.0.0.1:1025:1025"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8025"]
+      interval: 5s
+      timeout: 3s
+      retries: 10

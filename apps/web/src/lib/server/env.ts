@@ -21,6 +21,13 @@ const webEnvSchema = z.object({
   AUTH_SECRET: z.string().min(32),
   /** Canonical origin for cookie issuance behind proxies (optional in dev). */
   AUTH_URL: z.string().url().optional(),
+  /** SMTP configuration for transactional email (Mailpit locally). */
+  SMTP_HOST: z.string().min(1).optional(),
+  SMTP_PORT: z.coerce.number().int().positive().optional(),
+  SMTP_SECURE: z.enum(["true", "false"]).optional(),
+  SMTP_USER: z.string().optional(),
+  SMTP_PASSWORD: z.string().optional(),
+  SMTP_FROM: z.string().optional(),
   NODE_ENV: z
     .enum(["development", "test", "production"])
     .default("development"),

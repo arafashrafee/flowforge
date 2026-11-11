@@ -14,7 +14,7 @@ const nextConfig: NextConfig = {
   distDir: process.env.NEXT_TEST_DIST_DIR ?? ".next",
   // Native/Node-only packages stay outside the bundler: Prisma's engine,
   // argon2's .node binding and ioredis must load as runtime imports.
-  serverExternalPackages: ["@prisma/client", "@node-rs/argon2", "ioredis"],
+  serverExternalPackages: ["@prisma/client", "@node-rs/argon2", "ioredis", "nodemailer"],
   turbopack: {
     rules: {
       "*.css": {

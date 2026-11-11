@@ -23,6 +23,9 @@ export const AUTH_RATE_LIMITS = {
   loginEmail: { limit: 5, windowSeconds: 60 },
   loginIp: { limit: 10, windowSeconds: 60 },
   register: { limit: 5, windowSeconds: 600 },
+  inviteCreate: { limit: 30, windowSeconds: 3600 },
+  inviteAccept: { limit: 20, windowSeconds: 600 },
+  inviteResend: { limit: 20, windowSeconds: 3600 },
 } as const;
 
 export type RateScope = keyof typeof AUTH_RATE_LIMITS;
