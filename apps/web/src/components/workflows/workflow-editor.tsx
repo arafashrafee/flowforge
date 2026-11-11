@@ -219,6 +219,7 @@ const isDuplicateEdge = (edges: Edge[], connection: Connection): boolean =>
 
 export type WorkflowEditorProps = {
   canPublish?: boolean;
+  canWrite?: boolean;
   workflowId?: string | null;
   workflowName?: string | null;
   initialDraft?: WorkflowDraftContent | null;
@@ -267,6 +268,7 @@ function WorkflowEditorInner({
   initialDraft = null,
   initialRevision = null,
   canPublish = false,
+  canWrite = false,
 }: WorkflowEditorProps) {
   const initialGraph = useMemo(() => hydrateDraft(initialDraft), [initialDraft]);
   const [history, setHistory] = useState<{ past: GraphState[]; present: GraphState; future: GraphState[] }>({
@@ -660,6 +662,18 @@ function WorkflowEditorInner({
           workflowId={workflowId}
           revision={revision}
           canPublish={canPublish}
+          canWrite={canWrite}
+          hasUnsavedChanges={hasChanges || workflowName.trim() !== savedName}
+          onRestored={(content, nextRevision) => {
+            const restored = normalizeWorkflowDraft(content);
+            setHistory({ past: [], present: cloneGraph(restored.nodes, restored.edges), future: [] });
+            baselineRef.current = cloneGraph(restored.nodes, restored.edges);
+            setRevision(nextRevision);
+            setHasChanges(false);
+            setSelectedNodeId(null);
+            setConflict(null);
+            setSaveNotice("Draft restored from published history.");
+          }}
           blockedReason={saving ? "Wait for the draft to finish saving." : conflict ? "Reload the server draft before publishing." : hasChanges || workflowName.trim() !== savedName ? "Save draft before publishing." : revision === null ? "Save draft before publishing." : nodes.length === 0 || validationIssues.length > 0 ? "Resolve validation issues before publishing." : null}
           onConflict={(currentRevision) => setConflict({ currentRevision })}
         /> : null}
@@ -1085,6 +1099,7 @@ export function WorkflowEditor(props: WorkflowEditorProps) {
         initialDraft={props.initialDraft}
         initialRevision={props.initialRevision}
         canPublish={props.canPublish}
+        canWrite={props.canWrite}
       />
     </ReactFlowProvider>
   );
