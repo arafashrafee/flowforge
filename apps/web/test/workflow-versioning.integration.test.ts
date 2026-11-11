@@ -432,6 +432,12 @@ describe("workflow versioning and publishing", () => {
 
     expect(await jarFetch(secondJar, `/api/workflows/${workflow.workflow.id}/versions`).then((r) => r.status)).toBe(404);
     expect(await jarFetch(secondJar, `/api/workflows/${workflow.workflow.id}/versions/1`).then((r) => r.status)).toBe(404);
+    expect(await jarFetch(secondJar, `/api/workflows/${workflow.workflow.id}/versions/1/restore`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ revision: 1 }),
+    }).then((r) => r.status)).toBe(404);
+    expect(await jarFetch(secondJar, `/api/workflows/${workflow.workflow.id}/versions/1/activate`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ expectedActiveVersionId: null }),
+    }).then((r) => r.status)).toBe(404);
   });
 
   it("denies revoked memberships", async () => {
@@ -447,20 +453,59 @@ describe("workflow versioning and publishing", () => {
     const workflow = (await create.json()) as { workflow: { id: string } };
     trackedWorkflowIds.push(workflow.workflow.id);
 
+    const trigger = {
+      id: "revoked-trigger",
+      type: "manualTrigger",
+      position: { x: 0, y: 0 },
+      data: { kind: "manualTrigger", label: "Trigger", description: "", config: { kind: "manualTrigger", label: "Trigger", description: "" } },
+    };
+    expect((await saveDraft(jar, workflow.workflow.id, [trigger], 1)).status).toBe(200);
+    expect((await jarFetch(jar, `/api/workflows/${workflow.workflow.id}/publish`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ revision: 1 }),
+    })).status).toBe(201);
+
+    const beforeWorkflow = await db.workflow.findUnique({ where: { id: workflow.workflow.id }, select: { activeVersionId: true } });
+    const beforeDraft = await db.workflowDraft.findUnique({ where: { workflowId: workflow.workflow.id } });
+    const beforeHistory = await db.workflowPublished.findMany({ where: { workflowId: workflow.workflow.id }, orderBy: { version: "asc" } });
+    expect(beforeWorkflow?.activeVersionId).not.toBeNull();
+
     await db.organizationMember.deleteMany({ where: { userId: account.userId } });
 
-    for (const path of [
-      `/api/workflows/${workflow.workflow.id}/publish`,
-      `/api/workflows/${workflow.workflow.id}/versions`,
-      `/api/workflows/${workflow.workflow.id}/versions/1`,
-    ]) {
-      const response = await jarFetch(new CookieJar(), path, {
-        method: path.endsWith("publish") ? "POST" : "GET",
+    const versionPath = `/api/workflows/${workflow.workflow.id}/versions/1`;
+    for (const [path, body] of [
+      [`${versionPath}/restore`, { revision: beforeDraft!.revision }],
+      [`${versionPath}/activate`, { expectedActiveVersionId: beforeWorkflow!.activeVersionId }],
+    ] as const) {
+      const response = await jarFetch(jar, path, {
+        method: "POST",
         headers: { "content-type": "application/json" },
-        body: path.endsWith("publish") ? JSON.stringify({ revision: 1 }) : undefined,
+        body: JSON.stringify(body),
       });
-      expect(response.status).toBeGreaterThanOrEqual(300);
-      expect(response.status).toBeLessThan(400);
+      expect(response.status).toBe(401);
+    }
+
+    const afterWorkflow = await db.workflow.findUnique({ where: { id: workflow.workflow.id }, select: { activeVersionId: true } });
+    const afterDraft = await db.workflowDraft.findUnique({ where: { workflowId: workflow.workflow.id } });
+    const afterHistory = await db.workflowPublished.findMany({ where: { workflowId: workflow.workflow.id }, orderBy: { version: "asc" } });
+    expect(afterWorkflow?.activeVersionId).toBe(beforeWorkflow?.activeVersionId);
+    expect(afterDraft?.revision).toBe(beforeDraft?.revision);
+    expect(JSON.stringify(afterDraft?.content)).toBe(JSON.stringify(beforeDraft?.content));
+    expect(JSON.stringify(afterHistory)).toBe(JSON.stringify(beforeHistory));
+
+    // Keep independent unauthenticated API coverage distinct from the revoked
+    // authenticated-session assertions above.
+    for (const [path, body] of [
+      [`${versionPath}/restore`, { revision: beforeDraft!.revision }],
+      [`${versionPath}/activate`, { expectedActiveVersionId: beforeWorkflow!.activeVersionId }],
+    ] as const) {
+      const response = await jarFetch(new CookieJar(), path, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      expect(response.status).toBe(307);
     }
   });
 
@@ -554,5 +599,106 @@ describe("workflow versioning and publishing", () => {
 
     expect(JSON.stringify(after?.content)).toBe(JSON.stringify(before?.content));
     expect(updated.revision).toBeGreaterThan(1);
+  });
+
+  it("restores a published snapshot into the draft without changing history or activation", async () => {
+    const email = randomEmail("version-restore");
+    await registerAccount(email);
+    const jar = await login(email);
+    const created = await jarFetch(jar, "/api/workflows", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "Restore Snapshot" }),
+    });
+    const workflowId = ((await created.json()) as { workflow: { id: string } }).workflow.id;
+    trackedWorkflowIds.push(workflowId);
+    const original = { id: "restore-trigger", type: "manualTrigger", position: { x: 1, y: 2 }, data: { kind: "manualTrigger", label: "Original", description: "", config: { kind: "manualTrigger", label: "Original", description: "" } } };
+    await saveDraft(jar, workflowId, [original], 1);
+    await jarFetch(jar, `/api/workflows/${workflowId}/publish`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ revision: 1 }) });
+    const firstSnapshot = await db.workflowPublished.findUnique({ where: { workflowId_version: { workflowId, version: 1 } } });
+    await saveDraft(jar, workflowId, [{ ...original, data: { ...original.data, label: "Changed" } }], 1);
+    await jarFetch(jar, `/api/workflows/${workflowId}/publish`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ revision: 2 }) });
+
+    const restore = await jarFetch(jar, `/api/workflows/${workflowId}/versions/1/restore`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ revision: 2 }),
+    });
+    expect(restore.status).toBe(200);
+    const restored = await restore.json() as { revision: number; draft: { nodes: { data: { label: string } }[] } };
+    expect(restored.revision).toBe(3);
+    expect(restored.draft.nodes[0]?.data.label).toBe("Original");
+    const state = await db.workflow.findUnique({ where: { id: workflowId }, include: { draft: true } });
+    const firstAfter = await db.workflowPublished.findUnique({ where: { workflowId_version: { workflowId, version: 1 } } });
+    expect(state?.activeVersionId).toBe((await db.workflowPublished.findUnique({ where: { workflowId_version: { workflowId, version: 2 } } }))?.id);
+    expect(JSON.stringify(firstAfter?.content)).toBe(JSON.stringify(firstSnapshot?.content));
+    expect(state?.draft?.revision).toBe(3);
+  });
+
+  it("rejects stale restores and rolls back invalid snapshot restores", async () => {
+    const email = randomEmail("version-restore-conflict");
+    await registerAccount(email);
+    const jar = await login(email);
+    const created = await jarFetch(jar, "/api/workflows", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "Restore Conflict" }) });
+    const workflowId = ((await created.json()) as { workflow: { id: string } }).workflow.id;
+    trackedWorkflowIds.push(workflowId);
+    const node = { id: "restore-trigger", type: "manualTrigger", position: { x: 0, y: 0 }, data: { kind: "manualTrigger", label: "Trigger", description: "", config: { kind: "manualTrigger", label: "Trigger", description: "" } } };
+    await saveDraft(jar, workflowId, [node], 1);
+    await jarFetch(jar, `/api/workflows/${workflowId}/publish`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ revision: 1 }) });
+    await saveDraft(jar, workflowId, [{ ...node, position: { x: 8, y: 9 } }], 1);
+    const stale = await jarFetch(jar, `/api/workflows/${workflowId}/versions/1/restore`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ revision: 1 }) });
+    expect(stale.status).toBe(409);
+    const before = await db.workflowDraft.findUnique({ where: { workflowId } });
+
+    await db.workflowPublished.update({ where: { workflowId_version: { workflowId, version: 1 } }, data: { content: { invalid: true } } });
+    const invalid = await jarFetch(jar, `/api/workflows/${workflowId}/versions/1/restore`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ revision: before!.revision }) });
+    expect(invalid.status).toBe(422);
+    const after = await db.workflowDraft.findUnique({ where: { workflowId } });
+    expect(after?.revision).toBe(before?.revision);
+    expect(JSON.stringify(after?.content)).toBe(JSON.stringify(before?.content));
+  });
+
+  it("restricts activation to tenant admins and activates existing versions with CAS", async () => {
+    const email = randomEmail("version-activate");
+    const account = await registerAccount(email);
+    const otherEmail = randomEmail("version-activate-other");
+    await registerAccount(otherEmail);
+    const jar = await login(email);
+    const otherJar = await login(otherEmail);
+    const created = await jarFetch(jar, "/api/workflows", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "Activate Version" }) });
+    const workflowId = ((await created.json()) as { workflow: { id: string } }).workflow.id;
+    trackedWorkflowIds.push(workflowId);
+    const node = { id: "activate-trigger", type: "manualTrigger", position: { x: 0, y: 0 }, data: { kind: "manualTrigger", label: "Trigger", description: "", config: { kind: "manualTrigger", label: "Trigger", description: "" } } };
+    await saveDraft(jar, workflowId, [node], 1);
+    await jarFetch(jar, `/api/workflows/${workflowId}/publish`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ revision: 1 }) });
+    await jarFetch(jar, `/api/workflows/${workflowId}/publish`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ revision: 1 }) });
+    const versions = await db.workflowPublished.findMany({ where: { workflowId }, orderBy: { version: "asc" } });
+    const activeVersionId = versions[1]!.id;
+    await db.organizationMember.updateMany({ where: { userId: account.userId, organizationId: account.organizationId }, data: { role: "MEMBER" } });
+    const memberAttempt = await jarFetch(jar, `/api/workflows/${workflowId}/versions/1/activate`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ expectedActiveVersionId: activeVersionId }) });
+    expect(memberAttempt.status).toBe(403);
+    expect((await db.workflow.findUnique({ where: { id: workflowId } }))?.activeVersionId).toBe(activeVersionId);
+    const tenantAttempt = await jarFetch(otherJar, `/api/workflows/${workflowId}/versions/1/activate`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ expectedActiveVersionId: activeVersionId }) });
+    expect(tenantAttempt.status).toBe(404);
+  });
+
+  it("serializes concurrent activations and leaves state unchanged on rollback", async () => {
+    const email = randomEmail("version-activate-race");
+    await registerAccount(email);
+    const jar = await login(email);
+    const created = await jarFetch(jar, "/api/workflows", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "Activate Race" }) });
+    const workflowId = ((await created.json()) as { workflow: { id: string } }).workflow.id;
+    trackedWorkflowIds.push(workflowId);
+    const node = { id: "race-trigger", type: "manualTrigger", position: { x: 0, y: 0 }, data: { kind: "manualTrigger", label: "Trigger", description: "", config: { kind: "manualTrigger", label: "Trigger", description: "" } } };
+    await saveDraft(jar, workflowId, [node], 1);
+    await jarFetch(jar, `/api/workflows/${workflowId}/publish`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ revision: 1 }) });
+    await jarFetch(jar, `/api/workflows/${workflowId}/publish`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ revision: 1 }) });
+    const versions = await db.workflowPublished.findMany({ where: { workflowId }, orderBy: { version: "asc" } });
+    const initialActiveId = versions[1]!.id;
+    const request = () => jarFetch(jar, `/api/workflows/${workflowId}/versions/1/activate`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ expectedActiveVersionId: initialActiveId }) });
+    const [first, second] = await Promise.all([request(), request()]);
+    expect([first.status, second.status].sort()).toEqual([200, 409]);
+    const active = await db.workflow.findUnique({ where: { id: workflowId }, select: { activeVersionId: true } });
+    expect(active?.activeVersionId).toBe(versions[0]!.id);
+    const missing = await jarFetch(jar, `/api/workflows/${workflowId}/versions/99/activate`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ expectedActiveVersionId: versions[0]!.id }) });
+    expect(missing.status).toBe(404);
+    expect((await db.workflow.findUnique({ where: { id: workflowId } }))?.activeVersionId).toBe(versions[0]!.id);
   });
 });

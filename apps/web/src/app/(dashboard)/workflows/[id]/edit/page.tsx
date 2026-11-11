@@ -40,6 +40,7 @@ export default async function WorkflowEditPage({ params }: { params: Promise<{ i
         <CardContent className="overflow-hidden p-0">
           <WorkflowEditor
             canPublish={roleHasPermission(context.role, "workflow:publish")}
+            canWrite={roleHasPermission(context.role, "workflow:write")}
             workflowId={workflow.id}
             workflowName={workflow.name}
             initialDraft={workflow.draft?.content as WorkflowDraftContent ?? null}

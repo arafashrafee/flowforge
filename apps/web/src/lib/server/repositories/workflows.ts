@@ -207,14 +207,14 @@ export type PublishWorkflowResult =
 export async function listWorkflowVersions(
   organizationId: string,
   workflowId: string,
-): Promise<unknown[] | null> {
+): Promise<{ activeVersionId: string | null; versions: unknown[] } | null> {
   const workflow = await db.workflow.findFirst({
     where: { id: workflowId, organizationId },
-    select: { id: true },
+    select: { id: true, activeVersionId: true },
   });
   if (!workflow) return null;
 
-  return db.workflowPublished.findMany({
+  const versions = await db.workflowPublished.findMany({
     where: { workflowId },
     orderBy: { version: "desc" },
     select: {
@@ -226,6 +226,13 @@ export async function listWorkflowVersions(
       user: { select: { id: true, name: true, email: true } },
     },
   });
+  return {
+    activeVersionId: workflow.activeVersionId,
+    versions: versions.map((version) => ({
+      ...version,
+      active: version.id === workflow.activeVersionId,
+    })),
+  };
 }
 
 export async function findWorkflowVersion(
@@ -349,4 +356,104 @@ export async function publishWorkflowVersion(
   }
 
   throw new Error("Serializable workflow publish retry loop exhausted.");
+}
+
+export type RestoreWorkflowVersionResult =
+  | { ok: true; draft: WorkflowDraft }
+  | { ok: false; reason: "not_found" }
+  | { ok: false; reason: "conflict"; currentRevision: number }
+  | { ok: false; reason: "invalid" };
+
+export async function restoreWorkflowVersion(
+  organizationId: string,
+  workflowId: string,
+  version: number,
+  expectedRevision: number,
+  updatedBy: string,
+): Promise<RestoreWorkflowVersionResult> {
+  return db.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${workflowId})::bigint)`;
+
+    const workflow = await tx.workflow.findFirst({
+      where: { id: workflowId, organizationId },
+      select: { id: true },
+    });
+    if (!workflow) return { ok: false, reason: "not_found" };
+
+    const snapshot = await tx.workflowPublished.findUnique({
+      where: { workflowId_version: { workflowId, version } },
+    });
+    if (!snapshot) return { ok: false, reason: "not_found" };
+    const existing = await tx.workflowDraft.findUnique({ where: { workflowId } });
+    if ((existing?.revision ?? 0) !== expectedRevision) {
+      return { ok: false, reason: "conflict", currentRevision: existing?.revision ?? 0 };
+    }
+
+    const { workflowDraftContentSchema } = await import("@/lib/workflows/draft-schema");
+    const parsed = workflowDraftContentSchema.safeParse(snapshot.content);
+    if (!parsed.success) return { ok: false, reason: "invalid" };
+
+    const draft = await tx.workflowDraft.upsert({
+      where: { workflowId },
+      create: {
+        workflowId,
+        content: parsed.data as never,
+        revision: 1,
+        updatedBy,
+      },
+      update: {
+        content: parsed.data as never,
+        revision: expectedRevision + 1,
+        updatedBy,
+      },
+    });
+    return { ok: true, draft };
+  }, { isolationLevel: "Serializable" });
+}
+
+export type ActivateWorkflowVersionResult =
+  | { ok: true; activeVersionId: string }
+  | { ok: false; reason: "not_found" }
+  | { ok: false; reason: "conflict"; activeVersionId: string | null };
+
+export async function activateWorkflowVersion(
+  organizationId: string,
+  workflowId: string,
+  version: number,
+  expectedActiveVersionId: string | null,
+): Promise<ActivateWorkflowVersionResult> {
+  const maxSerializationRetries = 3;
+  for (let attempt = 0; attempt < maxSerializationRetries; attempt += 1) {
+    try {
+      return await db.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${workflowId})::bigint)`;
+
+        const workflow = await tx.workflow.findFirst({
+          where: { id: workflowId, organizationId },
+          select: { id: true, activeVersionId: true },
+        });
+        if (!workflow) return { ok: false, reason: "not_found" };
+        if (workflow.activeVersionId !== expectedActiveVersionId) {
+          return { ok: false, reason: "conflict", activeVersionId: workflow.activeVersionId };
+        }
+
+        const target = await tx.workflowPublished.findUnique({
+          where: { workflowId_version: { workflowId, version } },
+          select: { id: true },
+        });
+        if (!target) return { ok: false, reason: "not_found" };
+
+        await tx.workflow.update({
+          where: { id: workflowId },
+          data: { activeVersionId: target.id, updatedAt: new Date() },
+        });
+        return { ok: true, activeVersionId: target.id };
+      }, { isolationLevel: "Serializable" });
+    } catch (error) {
+      const retryable =
+        error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034";
+      if (!retryable || attempt === maxSerializationRetries - 1) throw error;
+    }
+  }
+  throw new Error("Serializable workflow activation retry loop exhausted.");
 }

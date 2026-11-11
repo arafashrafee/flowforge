@@ -16,9 +16,9 @@ export async function GET(_request: Request, { params }: RouteContext): Promise<
   const permissionDenied = await requireApiPermission(context, "workflow:read");
   if (permissionDenied) return permissionDenied;
 
-  const versions = await listWorkflowVersions(context.organizationId, resolved.id);
-  if (versions === null) {
+  const history = await listWorkflowVersions(context.organizationId, resolved.id);
+  if (history === null) {
     return NextResponse.json({ error: "Workflow not found." }, { status: 404 });
   }
-  return NextResponse.json({ versions });
+  return NextResponse.json(history);
 }
