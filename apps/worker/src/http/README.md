@@ -1,7 +1,8 @@
-# HTTP target policy (Phase 3B3B)
+# HTTP policy and isolated transport (Phases 3B3B/C)
 
-Policy and deterministic tests only. Nothing imports this module from the runner,
-worker bootstrap or a processor. It opens no socket and supplies no real resolver.
+The policy opens no socket. `secure-request.ts` supplies real bounded DNS and
+direct TCP/TLS transport. Neither module is imported by the runner, worker
+bootstrap or a processor.
 The existing runner still rejects selected HTTP nodes.
 
 `httpExecutionRequestSchema` is separate from the legacy draft schema. It validates
@@ -28,14 +29,14 @@ frozen literal IP/family, original hostname/authority/path and fixed safety flag
 Any forbidden address in either family, DNS uncertainty or empty/oversized answer
 set prevents the callback. ENODATA alone may represent one absent family.
 
-The future trusted resolver adapter must return final A/AAAA addresses after CNAME
+The trusted transport resolver adapter must return final A/AAAA addresses after CNAME
 resolution, use the configured resolver only, and never perform OS/search-domain
 fallback. A new call resolves afresh. A pin must not be cached or serialized for
 later connection. The callback must connect to **address**, not servername; disable
 secondary lookup, address fallback, shared pools and proxy environment handling.
 Before request bytes, call assertPeer and destroy on mismatch; retain original
 Host/SNI and CA/hostname verification. Enforce request/response budgets, shutdown
-and ownership aborts in the future transport. The callback itself is trusted code:
+and ownership aborts via the transport cancellation signal. The callback itself is trusted code:
 policy types/flags cannot make an arbitrary callback a safe HTTP client.
 
 `assertHttpResponseStatus` is a pure guard: reject every 3xx and invalid/upgrade
@@ -52,6 +53,25 @@ operator denies and network egress controls; the fixture is not a routing oracle
 Review both linked IANA registries before enabling HTTP or releasing transport;
 update the dated fixture and inclusive boundary/neighbor tests together.
 
-Real socket/TLS/redirect/proxy enforcement, total timeouts, durable HTTP attempt
-state, metadata outputs, admission limits and editor/enablement remain Phases
-3B3C–E. HTTP must remain disabled until those gates and security review pass.
+`createSecureHttpTransport(operatorPolicy)` returns a GET-only callable accepting
+raw config and an optional AbortSignal. It does not read target lists from the
+environment or log requests/errors. It creates one DNS Resolver per call, connects
+to the literal pin, validates TCP peer before TLS, and validates standard TLS
+chain/name plus TLS peer before passing the socket to a fresh private agent.
+No HTTP bytes are released before these checks. It exposes no network overrides.
+The agent's createConnection hook returns that one verified socket only; no pool,
+proxy, lookup or retry path is available. Total deadline 10s, TCP+TLS 3s, response
+idle 2s; DNS remains 2s. Deadlines and cancellation actively destroy resources.
+
+The strict Node parser caps each header block at 16 KiB; field count is capped at
+32 (including interim responses), interim count at four. Duplicate response
+fields, trailers, upgrades, compressed content and malformed/truncated framing
+fail closed. Bodies are streamed/discarded with a 64 KiB cap. Only frozen status,
+ok, duration and byte-count metadata returns; no body, headers, URL or raw errors.
+Tests mock only DNS/socket boundaries to local HTTP/TLS fixtures, never public
+services; test-only CA/peer substitution is absent from production code.
+
+Durable attempt state, downstream metadata outputs, admission limits, lease
+cancellation wiring and editor/enablement remain Phases 3B3D/E. HTTP remains
+disabled until these gates, deployment egress controls and security review pass.
+See [transport boundaries](../../../../docs/phase-3b3c-secure-http-transport.md).

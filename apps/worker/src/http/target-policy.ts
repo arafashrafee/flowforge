@@ -4,6 +4,8 @@ import { HTTP_DENIED_IPV4_CIDRS, HTTP_DENIED_IPV6_CIDRS } from "./non-public-ran
 
 type PolicyErrorCode = "HTTP_POLICY_INVALID" | "HTTP_REQUEST_UNSUPPORTED" | "HTTP_TARGET_NOT_ALLOWED"
   | "HTTP_DNS_INVALID" | "HTTP_DNS_FAILED" | "HTTP_DNS_TIMEOUT" | "HTTP_DNS_ABORTED"
+  | "HTTP_ABORTED" | "HTTP_DEADLINE_EXCEEDED" | "HTTP_CONNECT_TIMEOUT" | "HTTP_IDLE_TIMEOUT"
+  | "HTTP_HEADERS_TOO_LARGE" | "HTTP_BODY_TOO_LARGE" | "HTTP_TLS_FAILED"
   | "HTTP_PEER_MISMATCH" | "HTTP_CONNECTION_REJECTED" | "HTTP_REDIRECT_BLOCKED" | "HTTP_RESPONSE_INVALID";
 export class HttpTargetPolicyError extends Error {
   constructor(readonly code: PolicyErrorCode) {
@@ -34,7 +36,7 @@ export function isPublicHttpAddress(value: unknown): value is string {
   return (family === 4 || globalV6.check(value, "ipv6")) && !nonPublic.check(value, type);
 }
 
-/** Per-connection resolver capability; future transport supplies its bounded direct-DNS adapter. */
+/** Per-connection resolver capability; transport supplies a bounded direct-DNS adapter. */
 export interface HttpPolicyResolver {
   resolve4(hostname: string): Promise<string[]>;
   resolve6(hostname: string): Promise<string[]>;
@@ -114,7 +116,8 @@ async function connectionAnswers(resolver: HttpPolicyResolver, hostname: string,
 }
 
 /**
- * Not connected to the runner and has no real DNS/HTTP implementation.
+ * Policy only, not connected to the runner. secure-request.ts implements the
+ * separate trusted DNS/socket capability; arbitrary callbacks are not safe clients.
  * The connector must open a fresh literal-IP socket immediately in this scope,
  * never fetch by servername, re-resolve, reuse a pool, use a proxy, or follow a
  * redirect. It must call assertPeer before sending and enforce TLS identity and
