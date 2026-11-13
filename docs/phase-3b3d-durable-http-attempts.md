@@ -1,0 +1,13 @@
+# Phase 3B3D durable HTTP attempt foundation
+
+HTTP execution remains disabled in the job processor. A separate internal capability accepts a trusted transport callback; this phase binds deterministic test stubs only, never the real transport. The default graph runner still rejects selected HTTP nodes. No new database column or migration is needed.
+
+The version-2 JSON checkpoint contains bounded path progress and at most five metadata outputs. Legacy Delay checkpoints remain readable/writable. `httpStarted` stores an attempt UUID, node, owning claim token and PostgreSQL start/deadline; its HTTP node is not yet completed. `afterHttp` advances exactly that node and releases ownership to the existing outbox. Later Delay checkpoints retain version-2 outputs. No URLs, request configuration, response content or raw errors enter checkpoints/logs.
+
+Admission updates require tenant/snapshot identity, RUNNING, a live claim, exact checkpoint revision and at least 15 seconds of DB lease remaining. Only the invocation whose explicit admission transaction returns after commit may call its transport, once. Commit/ack uncertainty never authorizes sending. Before sending, recheck ownership, marker identity, deadline and lease using PostgreSQL time. Cancellation/deadline/periodic ownership checks abort best-effort; database fencing cannot retract an already sent packet or prevent a paused process sending late.
+
+Result/failure writes require the same tenant, token, revision, marker and live lease. Result metadata is strictly bounded and atomically saved with `afterHttp`, next node, fresh dispatch/processing budgets, DB wake time and unchanged startedAt. A failed/uncertain result commit never repeats transport. Generic completion/Delay/failure helpers cannot overwrite a pending HTTP marker.
+
+Recovery terminalizes expired/queued pending markers as HTTP_OUTCOME_UNKNOWN before claim or Redis dispatch, independently of bounded queue retry exhaustion. This deliberately includes malformed objects claiming to be pending: uncertainty never becomes fresh execution. Other corrupt/missing checkpoints fail INVALID_CHECKPOINT. A crash before admission leaves ordinary recoverable progress; a crash after admission (including before send or after remote success) never automatically resends.
+
+Enablement remains gated on 3B3E operator policy binding, real transport binding, fleet/tenant admission limits, downstream output semantics, ADMIN authorization, egress controls and security review. Drain old workers/reconcilers before future v2 marker creation; never mix incompatible checkpoint readers. This phase does not add retries or replay UI.
