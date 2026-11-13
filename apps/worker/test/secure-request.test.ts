@@ -155,14 +155,17 @@ describe("direct bounded exchange", () => {
 });
 
 const tlsUrl = "https://api.example.com/health";
-async function tlsFixture(trust = true, tlsPeer = "93.184.216.34") {
+async function tlsFixture(trust = true, tlsPeer = "93.184.216.34", response: string | ((socket: net.Socket) => void) = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n") {
   const key = readFileSync(new URL("fixtures/http-transport/key.pem", import.meta.url));
   const cert = readFileSync(new URL("fixtures/http-transport/cert.pem", import.meta.url));
   const seen: { sni: string[]; requests: string[] } = { sni: [], requests: [] };
   const server = tls.createServer({ key, cert, ALPNProtocols: ["http/1.1"],
     SNICallback: (hostname, done) => { seen.sni.push(hostname); done(null, tls.createSecureContext({ key, cert })); } }, (socket) => {
     sockets.push(socket); socket.on("error", () => {});
-    socket.on("data", (chunk) => { seen.requests.push(chunk.toString()); socket.end("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"); });
+    socket.on("data", (chunk) => {
+      seen.requests.push(chunk.toString());
+      if (typeof response === "string") socket.end(response); else response(socket);
+    });
   });
   server.on("tlsClientError", () => {});
   server.on("connection", (socket) => { sockets.push(socket); socket.on("error", () => {}); });
@@ -344,4 +347,75 @@ it("rechecks the deadline immediately before releasing queued request headers", 
   }) as typeof http.request);
   await rejected(send(), "HTTP_DEADLINE_EXCEEDED");
   expect(f.requests).toHaveLength(0);
+});
+
+const HEADER_BYTES = 16 * 1024;
+const finalHead = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n";
+function paddedHead(bytes: number, status = "200 OK", length = 0, padding = " ") {
+  const prefix = `HTTP/1.1 ${status}\r\nX-Padding: `;
+  const suffix = `\r\nContent-Length: ${length}\r\n\r\n`;
+  return prefix + padding.repeat(bytes - Buffer.byteLength(prefix + suffix)) + suffix;
+}
+async function headerFixture(secure: boolean, wire: string | ((socket: net.Socket) => void)) {
+  if (secure) {
+    const f = await tlsFixture(true, "93.184.216.34", wire);
+    return { run: () => send(tlsUrl), client: () => f.connect.mock.results[0]?.value as net.Socket };
+  }
+  const f = await fixture(wire);
+  return { run: () => send(), client: () => f.connect.mock.results[0]?.value as net.Socket };
+}
+describe.each([false, true])("aggregate wire header budget secure=%s", (secure) => {
+  it.each(["final", "interim", "aggregate"])("rejects oversized %s whitespace headers and destroys the socket", async (phase) => {
+    const head = phase === "aggregate"
+      ? paddedHead(8200, "103 Early Hints") + paddedHead(8200)
+      : phase === "interim" ? paddedHead(1024 * 1024, "103 Early Hints") + finalHead : paddedHead(1024 * 1024);
+    const f = await headerFixture(secure, head);
+    const error = await f.run().catch((error: unknown) => error);
+    expect(error).toMatchObject({ code: "HTTP_HEADERS_TOO_LARGE" });
+    expect(error).not.toHaveProperty("cause"); expect(String(error)).not.toContain("X-Padding");
+    expect(f.client().destroyed).toBe(true);
+  });
+  it.each([" ", "x"])("accepts the exact wire limit with padding %j and excludes coalesced body bytes", async (padding) => {
+    const body = "x".repeat(65536);
+    const f = await headerFixture(secure, paddedHead(HEADER_BYTES, "200 OK", body.length, padding) + body);
+    expect((await f.run()).bytesReceived).toBe(body.length);
+    expect(f.client().destroyed).toBe(true);
+  });
+  it("counts informational status lines and CRLF toward the same exact budget", async () => {
+    const interim = "HTTP/1.1 103 Early Hints\r\n\r\n";
+    const f = await headerFixture(secure, interim + paddedHead(HEADER_BYTES - Buffer.byteLength(interim)));
+    expect((await f.run()).statusCode).toBe(200);
+  });
+  it("rejects exactly one byte beyond the aggregate limit", async () => {
+    const interim = "HTTP/1.1 103 Early Hints\r\n\r\n";
+    const f = await headerFixture(secure, interim + paddedHead(HEADER_BYTES - Buffer.byteLength(interim) + 1));
+    await rejected(f.run(), "HTTP_HEADERS_TOO_LARGE"); expect(f.client().destroyed).toBe(true);
+  });
+  it("aborts an unterminated whitespace flood before waiting for response completion", async () => {
+    const f = await headerFixture(secure, (socket) => socket.write("HTTP/1.1 200 OK\r\nX: " + " ".repeat(HEADER_BYTES)));
+    await rejected(f.run(), "HTTP_HEADERS_TOO_LARGE"); expect(f.client().destroyed).toBe(true);
+  });
+  it("rejects bare-LF framing rather than losing header/body synchronization", async () => {
+    const f = await headerFixture(secure, "HTTP/1.1 200 OK\nContent-Length: 0\n\n");
+    await rejected(f.run(), "HTTP_RESPONSE_INVALID");
+  });
+  it.each([0, 1])("handles fragmented interim/final CRLF delimiters with %i extra header bytes", async (extra) => {
+    const interim = "HTTP/1.1 103 Early Hints\r\n\r\n";
+    const head = paddedHead(HEADER_BYTES - Buffer.byteLength(interim) + extra, "200 OK", 4);
+    const wire = interim + head + "BODY";
+    const cuts = [1, 8, interim.length - 3, interim.length - 1, interim.length + 1, wire.length - 7, wire.length - 5, wire.length - 3, wire.length];
+    const f = await headerFixture(secure, (socket) => {
+      socket.setNoDelay(true);
+      let start = 0;
+      const write = () => {
+        const end = cuts.shift(); if (end === undefined || socket.destroyed) return;
+        socket.write(wire.slice(start, end)); start = end;
+        if (cuts.length) setImmediate(write); else socket.end();
+      };
+      write();
+    });
+    if (extra) await rejected(f.run(), "HTTP_HEADERS_TOO_LARGE");
+    else expect((await f.run()).bytesReceived).toBe(4);
+    expect(f.client().destroyed).toBe(true);
+  });
 });

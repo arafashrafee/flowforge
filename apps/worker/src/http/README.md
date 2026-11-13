@@ -63,7 +63,14 @@ The agent's createConnection hook returns that one verified socket only; no pool
 proxy, lookup or retry path is available. Total deadline 10s, TCP+TLS 3s, response
 idle 2s; DNS remains 2s. Deadlines and cancellation actively destroy resources.
 
-The strict Node parser caps each header block at 16 KiB; field count is capped at
+A raw plaintext byte guard runs before Node's strict HTTP parser on the verified
+TCP/TLS socket. It caps the aggregate status lines, header bytes (including
+whitespace) and CRLF at 16 KiB across all informational and final heads. Node's
+maxHeaderSize remains a second check; it alone omits some wire whitespace. The
+guard carries framing state across chunks and stops at the final head delimiter,
+so coalesced body bytes are excluded. Overflow destroys the connection before
+successful metadata can be accepted. Alternate line delimiters fail closed.
+Field count is capped at
 32 (including interim responses), interim count at four. Duplicate response
 fields, trailers, upgrades, compressed content and malformed/truncated framing
 fail closed. Bodies are streamed/discarded with a 64 KiB cap. Only frozen status,

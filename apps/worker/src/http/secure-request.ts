@@ -3,6 +3,7 @@ import net from "node:net";
 import tls from "node:tls";
 import http from "node:http";
 import https from "node:https";
+import { createResponseHeaderBudget, MAX_HTTP_RESPONSE_HEADER_BYTES as HEADER_LIMIT } from "./response-header-budget.js";
 import { createHttpTargetPolicy, assertHttpResponseStatus, HttpTargetPolicyError,
   type HttpConnectionTarget } from "./target-policy.js";
 
@@ -15,7 +16,6 @@ export interface HttpResponseMetadata {
 type ErrorCode = ConstructorParameters<typeof HttpTargetPolicyError>[0];
 const failure = (code: ErrorCode) => new HttpTargetPolicyError(code);
 const BODY_LIMIT = 64 * 1024;
-const HEADER_LIMIT = 16 * 1024;
 const TOTAL_MS = 10_000;
 
 /** Isolated capability: not imported by the graph runner or worker bootstrap.
@@ -62,11 +62,13 @@ function exchange(pin: HttpConnectionTarget, signal: AbortSignal, started: numbe
     let connectTimer: ReturnType<typeof setTimeout> | undefined;
     let bytesReceived = 0;
     let informationCount = 0;
+    const headerBudget = createResponseHeaderBudget();
     const finish = (error?: HttpTargetPolicyError, result?: HttpResponseMetadata) => {
       if (done) return;
       done = true;
       clearTimeout(connectTimer);
       signal.removeEventListener("abort", onAbort);
+      socket?.removeListener("data", onResponseData);
       // Keep error handlers attached while destroying: late network events must
       // neither escape as unhandled errors nor change the settled outcome.
       response?.destroy(); request?.destroy(); agent?.destroy();
@@ -79,6 +81,7 @@ function exchange(pin: HttpConnectionTarget, signal: AbortSignal, started: numbe
       try { checkDeadline(); action(); }
       catch (error) { finish(error instanceof HttpTargetPolicyError ? error : failure("HTTP_CONNECTION_REJECTED")); }
     };
+    const onResponseData = (chunk: Buffer) => guarded(() => headerBudget.consume(chunk));
     const onAbort = () => finish(signal.reason instanceof HttpTargetPolicyError ? signal.reason : failure("HTTP_ABORTED"));
     const headersValid = (raw: string[]) => {
       if (raw.length / 2 > 32) throw failure("HTTP_HEADERS_TOO_LARGE");
@@ -108,6 +111,17 @@ function exchange(pin: HttpConnectionTarget, signal: AbortSignal, started: numbe
       const client = pin.protocol === "https:" ? https : http;
       request = client.request({ protocol: pin.protocol, hostname: pin.servername, port: pin.port, path: pin.path,
         method: "GET", headers, agent, maxHeaderSize: HEADER_LIMIT, insecureHTTPParser: false });
+      request.once("socket", (assigned) => {
+        if (done) { assigned.destroy(); return; }
+        guarded(() => {
+          if (assigned !== socket) throw failure("HTTP_CONNECTION_REJECTED");
+          // Node installs its parser before emitting socket, and flushes after.
+          // Observe decrypted TLS/plain TCP bytes first, without starting flow
+          // before the parser is attached. Overflow settles failure before any
+          // response from the same chunk can be accepted by our handlers.
+          assigned.prependListener("data", onResponseData);
+        });
+      });
       request.maxHeadersCount = 0; // Do not silently truncate before our field-count check.
       request.on("error", (error: NodeJS.ErrnoException) => fail(error.code === "HPE_HEADER_OVERFLOW" ? "HTTP_HEADERS_TOO_LARGE" : "HTTP_RESPONSE_INVALID"));
       request.on("upgrade", (_res, upgraded) => { upgraded.destroy(); fail("HTTP_RESPONSE_INVALID"); });
@@ -118,6 +132,7 @@ function exchange(pin: HttpConnectionTarget, signal: AbortSignal, started: numbe
         headersValid(info.rawHeaders);
       }));
       request.on("response", (incoming) => {
+        if (done) { incoming.on("error", () => {}); incoming.destroy(); return; }
         response = incoming;
         incoming.on("error", () => fail("HTTP_RESPONSE_INVALID"));
         incoming.on("aborted", () => fail("HTTP_RESPONSE_INVALID"));
@@ -135,7 +150,7 @@ function exchange(pin: HttpConnectionTarget, signal: AbortSignal, started: numbe
           if (bytesReceived > BODY_LIMIT) throw failure("HTTP_BODY_TOO_LARGE");
         }));
         incoming.on("end", () => guarded(() => {
-          if (!incoming.complete || incoming.rawTrailers.length) throw failure("HTTP_RESPONSE_INVALID");
+          if (!headerBudget.complete || !incoming.complete || incoming.rawTrailers.length) throw failure("HTTP_RESPONSE_INVALID");
           finish(undefined, { statusCode: incoming.statusCode!, ok: incoming.statusCode! < 300,
             durationMs: Math.max(0, Math.floor(performance.now() - started)), bytesReceived });
         }));
