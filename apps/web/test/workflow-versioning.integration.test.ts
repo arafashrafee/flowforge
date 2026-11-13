@@ -803,7 +803,8 @@ describe("manual workflow execution", () => {
     });
     expect(unavailable).toMatchObject({ dispatched: 0, deferred: 1 });
     expect((await db.workflowExecution.findUnique({ where: { id: accepted.executionId } }))?.status).toBe("QUEUED");
-    const recovered = await dispatchDueWorkflowExecutions(queue, { now: new Date(Date.now() + 3_000) });
+    await db.workflowExecution.update({ where: { id: accepted.executionId }, data: { nextDispatchAt: new Date(0) } });
+    const recovered = await dispatchDueWorkflowExecutions(queue);
     expect(recovered.dispatched).toBe(1);
     const jobId = `workflow-execution-${accepted.executionId}-2`;
     const duplicateJobId = `duplicate-${crypto.randomUUID()}`;
@@ -876,6 +877,7 @@ describe("manual workflow execution", () => {
       const failedEnqueue = await jarFetch(jar, `/api/workflows/${unsupportedWorkflowId}/executions`, { method: "POST" });
       expect(failedEnqueue.status).toBe(202);
       const failedAccepted = await failedEnqueue.json() as { executionId: string };
+      await db.workflowExecution.update({ where: { id: failedAccepted.executionId }, data: { nextDispatchAt: new Date(0) } });
       await dispatchDueWorkflowExecutions(queue);
       const failureDeadline = Date.now() + 10_000;
       let failed = await db.workflowExecution.findUnique({ where: { id: failedAccepted.executionId } });
@@ -913,12 +915,11 @@ describe("manual workflow execution", () => {
       return (await response.json() as { executionId: string }).executionId;
     };
     const executionId = await createExecution();
-    const now = new Date();
     const { claimWorkflowExecution, completeClaimedExecution, MAX_WORKFLOW_PROCESSING_ATTEMPTS } =
       await import("../../worker/src/processors/workflow-execution.js");
     const claims = await Promise.all([
-      claimWorkflowExecution(executionId, now, "claim-a"),
-      claimWorkflowExecution(executionId, now, "claim-b"),
+      claimWorkflowExecution(executionId, "claim-a"),
+      claimWorkflowExecution(executionId, "claim-b"),
     ]);
     const winners = claims.filter((claim) => claim.claimed);
     expect(winners).toHaveLength(1);
@@ -934,10 +935,9 @@ describe("manual workflow execution", () => {
     try {
       const { dispatchDueWorkflowExecutions, MAX_EXECUTION_DISPATCH_ATTEMPTS } =
         await import("../../worker/src/execution-reconciler.js");
-      expect(await dispatchDueWorkflowExecutions(queue, { now: new Date(Date.now() + 1_000) }))
+      expect(await dispatchDueWorkflowExecutions(queue))
         .toMatchObject({ dispatched: 1 });
-      const recoveryNow = new Date(Date.now() + 2_000);
-      const recovered = await claimWorkflowExecution(executionId, recoveryNow, "claim-recovered");
+      const recovered = await claimWorkflowExecution(executionId, "claim-recovered");
       expect(recovered).toEqual({ claimed: true, claimToken: "claim-recovered" });
 
       expect(await completeClaimedExecution(executionId, oldToken)).toBe(false);
@@ -964,7 +964,7 @@ describe("manual workflow execution", () => {
           leaseExpiresAt: expiredAt,
         },
       });
-      expect(await claimWorkflowExecution(exhaustedProcessingId, new Date(), "late-claim"))
+      expect(await claimWorkflowExecution(exhaustedProcessingId, "late-claim"))
         .toMatchObject({ claimed: false, status: "failed" });
       const terminal = await db.workflowExecution.findUnique({ where: { id: exhaustedProcessingId } });
       expect(terminal).toMatchObject({ status: "FAILED", errorCode: "PROCESSING_RETRIES_EXHAUSTED" });
@@ -1058,6 +1058,7 @@ describe("manual workflow execution", () => {
         const accepted = await response.json() as { executionId: string };
         const execution = await db.workflowExecution.findUnique({ where: { id: accepted.executionId } });
         expect(execution?.input).toEqual({ score });
+        await db.workflowExecution.update({ where: { id: accepted.executionId }, data: { nextDispatchAt: new Date(0) } });
         await (await import("../../worker/src/execution-reconciler.js")).dispatchDueWorkflowExecutions(queue);
         const jobId = `workflow-execution-${accepted.executionId}-1`;
         jobIds.push(jobId);

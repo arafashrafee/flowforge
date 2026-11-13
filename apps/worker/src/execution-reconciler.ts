@@ -4,6 +4,7 @@ import {
   WORKFLOW_EXECUTION_JOB_NAME,
   workflowExecutionJobPayloadSchema,
 } from "@flowforge/validation";
+import { readExecutionDatabaseTime } from "./execution-time.js";
 import { safeErrorName, type Logger } from "./logger.js";
 
 export const MAX_EXECUTION_DISPATCH_ATTEMPTS = 8;
@@ -32,13 +33,14 @@ async function withTimeout<T>(operation: Promise<T>): Promise<T> {
   }
 }
 
-async function addExecutionJob(queue: Queue, executionId: string, dispatchAttempt: number, checkpointRevision: number, delayMs: number): Promise<unknown> {
+async function addExecutionJob(queue: Queue, executionId: string, dispatchAttempt: number, checkpointRevision: number, delayMs: number, timestamp: number): Promise<unknown> {
   const payload = workflowExecutionJobPayloadSchema.parse({ executionId });
   return withTimeout(queue.add(WORKFLOW_EXECUTION_JOB_NAME, payload, {
     jobId: checkpointRevision === 0
       ? `workflow-execution-${executionId}-${dispatchAttempt}`
       : `workflow-execution-${executionId}-checkpoint-${checkpointRevision}-${dispatchAttempt}`,
     delay: delayMs,
+    timestamp,
     attempts: 3,
     backoff: { type: "exponential", delay: 2_000 },
     removeOnComplete: { age: 3_600, count: 1_000 },
@@ -52,10 +54,10 @@ async function addExecutionJob(queue: Queue, executionId: string, dispatchAttemp
  */
 export async function dispatchDueWorkflowExecutions(
   queue: Queue,
-  options: { now?: Date; enqueue?: Enqueue } = {},
+  options: { enqueue?: Enqueue } = {},
 ): Promise<{ dispatched: number; failed: number; deferred: number }> {
-  const now = options.now ?? new Date();
-  const enqueue = options.enqueue ?? ((id, attempt, revision, delay) => addExecutionJob(queue, id, attempt, revision, delay));
+  const now = await readExecutionDatabaseTime();
+  const enqueue = options.enqueue ?? ((id, attempt, revision, delay) => addExecutionJob(queue, id, attempt, revision, delay, now.getTime()));
   const due = await db.workflowExecution.findMany({
     where: {
       nextDispatchAt: { lte: now },

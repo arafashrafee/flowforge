@@ -1,12 +1,14 @@
 import "./integration/bootstrap";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { Queue, Worker, type Job } from "bullmq";
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { Queue, QueueEvents, Worker, type Job } from "bullmq";
 import { Redis } from "ioredis";
 import type { Prisma } from "@flowforge/db";
 import { testDatabaseUrl } from "./integration/database";
 
 process.env.DATABASE_URL = testDatabaseUrl();
-const { db } = await import("@flowforge/db");
+const { db, Prisma: PrismaValues } = await import("@flowforge/db");
 const { processWorkflowExecutionJob: processJob, claimWorkflowExecution, completeClaimedExecution,
   failClaimedExecution, suspendClaimedExecution } = await import("../../worker/src/processors/workflow-execution.js");
 const { dispatchDueWorkflowExecutions: dispatch } = await import("../../worker/src/execution-reconciler.js");
@@ -137,7 +139,7 @@ describe("durable PostgreSQL delay checkpoints", () => {
     expect(await suspendClaimedExecution(id, oldToken, checkpoint, 1000)).toBe(false);
     expect(await completeClaimedExecution(id, oldToken)).toBe(false);
     expect(await failClaimedExecution(id, oldToken, "STALE", "stale")).toBe(false);
-    expect(await claimWorkflowExecution(id, new Date(), "replacement")).toMatchObject({ claimed: true });
+    expect(await claimWorkflowExecution(id, "replacement")).toMatchObject({ claimed: true });
     expect(await suspendClaimedExecution(id, oldToken, checkpoint, 1000)).toBe(false);
     expect(await completeClaimedExecution(id, oldToken)).toBe(false);
     expect(await completeClaimedExecution(id, "replacement")).toBe(true);
@@ -161,9 +163,12 @@ describe("durable PostgreSQL delay checkpoints", () => {
       edges: Array.from({ length: 6 }, (_, i) => ({ id: `edge-${i}`, source: i ? `wait-${i - 1}` : "start", target: `wait-${i}` })) };
     const id = await createExecution(graph);
     const seenJobIds = new Set<string>();
+    let originalStartedAt: Date | null = null;
     for (let i = 1; i <= 6; i++) {
       expect(await processJob(job(id))).toMatchObject({ status: "waiting" });
       const saved = await read(id);
+      originalStartedAt ??= saved.startedAt;
+      expect(saved.startedAt).toEqual(originalStartedAt);
       expect(saved.checkpointRevision).toBe(i);
       expect(saved.processingAttempts).toBe(0);
       const dispatched = await Promise.all([dispatch(queue), dispatch(queue)]);
@@ -176,6 +181,7 @@ describe("durable PostgreSQL delay checkpoints", () => {
     }
     expect(seenJobIds.size).toBe(6);
     expect(await processJob(job(id))).toMatchObject({ status: "completed" });
+    expect((await read(id)).startedAt).toEqual(originalStartedAt);
   });
 
   it("does not reserve a newer checkpoint from a stale reconciler scan", async () => {
@@ -227,6 +233,166 @@ describe("durable PostgreSQL delay checkpoints", () => {
     const restartedWorker = new Worker(queue.name, processJob, { connection: redis });
     try { expect((await waitUntilCompleted(id)).status).toBe("COMPLETED"); }
     finally { await restartedWorker.close(); }
+  });
+
+  it("uses database time when a fast worker creates a delay and when early jobs arrive", async () => {
+    const id = await createExecution(snapshot(60));
+    const [{ now: databaseBefore }] = await db.$queryRaw<{ now: Date }[]>`SELECT clock_timestamp() AS now`;
+    const fastTime = new Date(databaseBefore!.getTime() + 3600000);
+    try {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(fastTime);
+      expect(await processJob(job(id))).toMatchObject({ status: "waiting" });
+    } finally { vi.useRealTimers(); }
+    const saved = await read(id);
+    const [{ now: databaseAfter }] = await db.$queryRaw<{ now: Date }[]>`SELECT clock_timestamp() AS now`;
+    expect(saved.wakeAt!.getTime()).toBeGreaterThanOrEqual(databaseBefore!.getTime() + 59999);
+    expect(saved.wakeAt!.getTime()).toBeLessThanOrEqual(databaseAfter!.getTime() + 60001);
+
+    const events = new QueueEvents(queue.name, { connection: redis });
+    await events.waitUntilReady();
+    const worker = new Worker(queue.name, processJob, { connection: redis, concurrency: 2 });
+    try {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(fastTime);
+      const early = await queue.add("workflow-execution", { executionId: id });
+      expect(await early.waitUntilFinished(events, 5000)).toMatchObject({ status: "QUEUED" });
+      expect(await read(id)).toMatchObject({ status: "QUEUED", checkpointRevision: 1, processingAttempts: 0 });
+      await worker.close();
+      // A fast reconciler must schedule the remaining delay and backoff from
+      // PostgreSQL time, without spending retries or marking the row terminal.
+      expect(await dispatch(queue)).toMatchObject({ dispatched: 1 });
+      const scheduled = (await queue.getJobs(["delayed"]))[0]!;
+      expect(scheduled.opts.delay).toBeGreaterThan(0);
+      expect(scheduled.timestamp).toBeLessThan(fastTime.getTime());
+      expect((await read(id)).nextDispatchAt.getTime()).toBeLessThan(fastTime.getTime());
+      expect(await claimWorkflowExecution(id)).toMatchObject({ claimed: false });
+    } finally {
+      vi.useRealTimers();
+      await worker.close();
+      await events.close();
+    }
+    await due(id);
+    expect(await processJob(job(id))).toMatchObject({ status: "completed", steps: ["start", "wait", "end"] });
+  });
+
+  it("does not steal or reject a live claim because the worker clock is fast", async () => {
+    const id = await createExecution();
+    const claim = await claimWorkflowExecution(id);
+    expect(claim.claimed).toBe(true);
+    if (!claim.claimed) throw new Error("expected initial claim");
+    try {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date(Date.now() + 3600000));
+      expect(await claimWorkflowExecution(id)).toMatchObject({ claimed: false, status: "RUNNING" });
+      expect(await completeClaimedExecution(id, claim.claimToken)).toBe(true);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it.each(["json-null", "sql-null", "empty-object", "wrong-shape"])(
+    "fails a resumed %s checkpoint rather than restarting or reporting success", async (kind) => {
+      const id = await createExecution();
+      await processJob(job(id));
+      const saved = await read(id);
+      await db.workflowExecution.update({ where: { id }, data: {
+        checkpoint: kind === "json-null" ? PrismaValues.JsonNull : kind === "sql-null" ? PrismaValues.DbNull
+          : kind === "empty-object" ? {} : { steps: ["start"], decisions: [], nextNodeId: "end" },
+        // SQL NULL requires clearing wakeAt to honor the existing consistency constraint.
+        wakeAt: kind === "sql-null" ? null : new Date(0), nextDispatchAt: new Date(0),
+      } });
+      expect(await processJob(job(id))).toMatchObject({ status: "failed" });
+      expect(await read(id)).toMatchObject({ status: "FAILED", errorCode: "INVALID_CHECKPOINT",
+        checkpointRevision: 1, startedAt: saved.startedAt });
+    },
+  );
+
+  it("completes valid initial runs but never reports success for a resumed missing checkpoint", async () => {
+    const graph = { schemaVersion: 1, nodes: [trigger], edges: [] };
+    const initial = await createExecution(graph);
+    expect(await processJob(job(initial))).toMatchObject({ status: "completed", steps: ["start"] });
+    const corrupt = await createExecution(graph);
+    await db.workflowExecution.update({ where: { id: corrupt }, data: {
+      checkpointRevision: 1, checkpoint: PrismaValues.JsonNull, wakeAt: new Date(0),
+    } });
+    expect(await processJob(job(corrupt))).toMatchObject({ status: "failed" });
+    expect(await read(corrupt)).toMatchObject({ status: "FAILED", errorCode: "INVALID_CHECKPOINT" });
+  });
+
+  it.each(["before", "after"])("recovers a SIGKILL %s checkpoint commit", async (boundary) => {
+    const id = await createExecution(snapshot(60));
+    const script = `
+      import { db } from '@flowforge/db';
+      import { processWorkflowExecutionJob } from './src/processors/workflow-execution.ts';
+      const hold = setInterval(() => {}, 1000);
+      if (${JSON.stringify(boundary)} === 'before') db.$use(async (params, next) => {
+        if (params.action === 'executeRaw' && params.args[0].join('').includes('"checkpoint" =')) {
+          process.send('ready');
+          await new Promise(() => {});
+        }
+        return next(params);
+      });
+      await processWorkflowExecutionJob({ data: { executionId: ${JSON.stringify(id)} } });
+      process.send('ready');
+      await new Promise(() => {});
+      clearInterval(hold);
+    `;
+    const child = spawn(process.execPath, ["--import", "tsx", "--input-type=module", "-e", script], {
+      cwd: fileURLToPath(new URL("../../worker", import.meta.url)),
+      env: { ...process.env, DATABASE_URL: testDatabaseUrl(), TSX_DISABLE_CACHE: "1" },
+      stdio: ["ignore", "ignore", "ignore", "ipc"],
+    });
+    const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("Crash boundary was not reached")), 15000);
+        child.once("message", () => { clearTimeout(timer); resolve(); });
+        child.once("error", (error) => { clearTimeout(timer); reject(error); });
+        child.once("exit", () => { clearTimeout(timer); reject(new Error("Crash fixture exited before checkpoint boundary")); });
+      });
+    } finally {
+      child.kill("SIGKILL");
+      await exited;
+    }
+    const abandoned = await read(id);
+    expect(abandoned).toMatchObject(boundary === "before"
+      ? { status: "RUNNING", checkpointRevision: 0, checkpoint: null }
+      : { status: "QUEUED", checkpointRevision: 1, claimToken: null });
+    if (boundary === "before") {
+      await db.workflowExecution.update({ where: { id }, data: { leaseExpiresAt: new Date(0) } });
+      expect(await processJob(job(id))).toMatchObject({ status: "waiting" });
+    }
+    await due(id);
+    const resumed = await Promise.all([processJob(job(id)), processJob(job(id))]);
+    expect(resumed.filter((result) => result.status === "completed")).toHaveLength(1);
+    expect((await read(id)).startedAt).toEqual(abandoned.startedAt);
+  });
+
+  it("recovers a real Redis client disconnection before and after checkpoint creation", async () => {
+    const id = await createExecution(snapshot(60));
+    await db.workflowExecution.update({ where: { id }, data: { nextDispatchAt: new Date(0) } });
+    const disconnected = new Redis(process.env.REDIS_URL!, { maxRetriesPerRequest: 1, enableOfflineQueue: false });
+    const unavailableQueue = new Queue(queue.name, { connection: disconnected });
+    unavailableQueue.on("error", () => {});
+    try {
+      await unavailableQueue.waitUntilReady();
+      await new Promise<void>((resolve) => { disconnected.once("end", resolve); disconnected.disconnect(); });
+      expect(await dispatch(unavailableQueue)).toMatchObject({ deferred: 1 });
+      expect(await read(id)).toMatchObject({ status: "QUEUED", checkpointRevision: 0, checkpoint: null });
+      expect(await processJob(job(id))).toMatchObject({ status: "waiting" });
+      const checkpoint = await read(id);
+      expect(await dispatch(unavailableQueue)).toMatchObject({ deferred: 1 });
+      expect(await read(id)).toMatchObject({ checkpoint: checkpoint.checkpoint, claimToken: null });
+      await due(id);
+      expect(await dispatch(queue)).toMatchObject({ dispatched: 1 });
+      const worker = new Worker(queue.name, processJob, { connection: redis });
+      try {
+        const recovered = await waitUntilCompleted(id);
+        expect(recovered).toMatchObject({ status: "COMPLETED", startedAt: checkpoint.startedAt });
+      } finally { await worker.close(); }
+    } finally {
+      await unavailableQueue.close();
+      disconnected.disconnect();
+    }
   });
 
   it("fails invalid delays and corrupt checkpoints deterministically", async () => {
