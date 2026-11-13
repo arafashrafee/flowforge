@@ -1,8 +1,9 @@
 import type { Job } from "bullmq";
 import { db } from "@flowforge/db";
 import { workflowExecutionJobPayloadSchema } from "@flowforge/validation";
+import { recoverExpiredHttpAttempts } from "../http/durable-attempt.js";
 import { executionDatabaseTime as databaseTime } from "../execution-time.js";
-import { runWorkflowSnapshot, WorkflowRunError, type WorkflowCheckpoint } from "./workflow-graph-runner.js";
+import { runWorkflowSnapshot, parseWorkflowCheckpoint, WorkflowRunError, type WorkflowCheckpoint } from "./workflow-graph-runner.js";
 
 export const WORKFLOW_EXECUTION_LEASE_MS = 60_000;
 export const MAX_WORKFLOW_PROCESSING_ATTEMPTS = 5;
@@ -12,6 +13,7 @@ export async function failClaimedExecution(
   claimToken: string,
   errorCode: string,
   errorMessage: string,
+  expectedRevision?: number,
 ): Promise<boolean> {
   const count = await db.$executeRaw`
     UPDATE "WorkflowExecution"
@@ -20,6 +22,8 @@ export async function failClaimedExecution(
         "errorCode" = ${errorCode}, "errorMessage" = ${errorMessage}
     WHERE "id" = ${executionId} AND "status" = 'RUNNING' AND "claimToken" = ${claimToken}
       AND "leaseExpiresAt" > ${databaseTime}
+      AND "checkpoint"->>'phase' IS DISTINCT FROM 'httpStarted'
+      AND (${expectedRevision ?? null}::int IS NULL OR "checkpointRevision" = ${expectedRevision ?? null})
   `;
   return count === 1;
 }
@@ -27,6 +31,7 @@ export async function failClaimedExecution(
 export async function completeClaimedExecution(
   executionId: string,
   claimToken: string,
+  expectedRevision?: number,
 ): Promise<boolean> {
   const count = await db.$executeRaw`
     UPDATE "WorkflowExecution"
@@ -34,6 +39,8 @@ export async function completeClaimedExecution(
         "claimToken" = NULL, "leaseExpiresAt" = NULL, "errorCode" = NULL, "errorMessage" = NULL
     WHERE "id" = ${executionId} AND "status" = 'RUNNING' AND "claimToken" = ${claimToken}
       AND "leaseExpiresAt" > ${databaseTime}
+      AND "checkpoint"->>'phase' IS DISTINCT FROM 'httpStarted'
+      AND (${expectedRevision ?? null}::int IS NULL OR "checkpointRevision" = ${expectedRevision ?? null})
   `;
   return count === 1;
 }
@@ -44,7 +51,10 @@ export async function suspendClaimedExecution(
   claimToken: string,
   checkpoint: WorkflowCheckpoint,
   milliseconds: number,
+  expectedRevision?: number,
 ): Promise<boolean> {
+  const parsed = parseWorkflowCheckpoint(checkpoint);
+  if ("phase" in parsed && parsed.phase !== "afterDelay") return false;
   const count = await db.$executeRaw`
     UPDATE "WorkflowExecution"
     SET "status" = 'QUEUED', "checkpoint" = ${JSON.stringify(checkpoint)}::jsonb,
@@ -55,6 +65,8 @@ export async function suspendClaimedExecution(
         "claimToken" = NULL, "leaseExpiresAt" = NULL
     WHERE "id" = ${executionId} AND "status" = 'RUNNING' AND "claimToken" = ${claimToken}
       AND "leaseExpiresAt" > ${databaseTime}
+      AND "checkpoint"->>'phase' IS DISTINCT FROM 'httpStarted'
+      AND (${expectedRevision ?? null}::int IS NULL OR "checkpointRevision" = ${expectedRevision ?? null})
   `;
   return count === 1;
 }
@@ -65,6 +77,7 @@ export async function claimWorkflowExecution(
 ): Promise<{ claimed: true; claimToken: string } | { claimed: false; status: string }> {
   // Eligibility and ownership change in one statement. Queue arrival time
   // and the consuming worker's wall clock cannot make a checkpoint due.
+  if (await recoverExpiredHttpAttempts(executionId)) return { claimed: false, status: "failed" };
   const claimed = await db.$executeRaw`
     UPDATE "WorkflowExecution"
     SET "status" = 'RUNNING', "startedAt" = COALESCE("startedAt", ${databaseTime}),
@@ -73,6 +86,7 @@ export async function claimWorkflowExecution(
         "updatedAt" = ${databaseTime}
     WHERE "id" = ${executionId} AND "processingAttempts" < ${MAX_WORKFLOW_PROCESSING_ATTEMPTS}
       AND ("wakeAt" IS NULL OR "wakeAt" <= ${databaseTime})
+      AND "checkpoint"->>'phase' IS DISTINCT FROM 'httpStarted'
       AND ("status" = 'QUEUED' OR ("status" = 'RUNNING' AND "leaseExpiresAt" <= ${databaseTime}))
   `;
   if (claimed === 1) return { claimed: true, claimToken };
@@ -85,6 +99,7 @@ export async function claimWorkflowExecution(
         "errorMessage" = 'Execution processing could not be recovered.'
     WHERE "id" = ${executionId} AND "processingAttempts" >= ${MAX_WORKFLOW_PROCESSING_ATTEMPTS}
       AND ("wakeAt" IS NULL OR "wakeAt" <= ${databaseTime})
+      AND "checkpoint"->>'phase' IS DISTINCT FROM 'httpStarted'
       AND ("status" = 'QUEUED' OR ("status" = 'RUNNING' AND "leaseExpiresAt" <= ${databaseTime}))
   `;
   if (exhausted === 1) return { claimed: false, status: "failed" };
@@ -126,7 +141,8 @@ export async function processWorkflowExecutionJob(job: Job): Promise<{
 
   let result: ReturnType<typeof runWorkflowSnapshot>;
   try {
-    if (execution.checkpointRevision > 0 && (execution.checkpoint == null || execution.wakeAt == null)) {
+    if ((execution.checkpointRevision > 0 && (execution.checkpoint == null || execution.wakeAt == null)) ||
+      (execution.checkpointRevision === 0 && execution.checkpoint != null)) {
       throw new WorkflowRunError("INVALID_CHECKPOINT", "Execution checkpoint is missing.");
     }
     result = runWorkflowSnapshot(execution.publishedVersion.content, execution.input, execution.checkpoint);
@@ -137,6 +153,7 @@ export async function processWorkflowExecutionJob(job: Job): Promise<{
       claim.claimToken,
       error.code,
       error.message,
+      execution.checkpointRevision,
     );
     return { executionId: payload.executionId, status: failed ? "failed" : "stale" };
   }
@@ -144,12 +161,13 @@ export async function processWorkflowExecutionJob(job: Job): Promise<{
   if (result.delay) {
     const suspended = await suspendClaimedExecution(payload.executionId, claim.claimToken, {
       steps: result.steps, decisions: result.decisions, nextNodeId: result.delay.nextNodeId,
-    }, result.delay.milliseconds);
+      ...(result.outputs ? {version:2 as const,phase:"afterDelay" as const,outputs:result.outputs} : {}),
+    }, result.delay.milliseconds, execution.checkpointRevision);
     return { executionId: payload.executionId, status: suspended ? "waiting" : "stale" };
   }
 
-  const completed = await completeClaimedExecution(payload.executionId, claim.claimToken);
+  const completed = await completeClaimedExecution(payload.executionId, claim.claimToken, execution.checkpointRevision);
   return completed
-    ? { executionId: payload.executionId, status: "completed", ...result }
+    ? { executionId: payload.executionId, status: "completed", steps:result.steps, decisions:result.decisions }
     : { executionId: payload.executionId, status: "stale" };
 }

@@ -1,3 +1,4 @@
+import { recoverExpiredHttpAttempts } from "./http/durable-attempt.js";
 import { Queue } from "bullmq";
 import { db } from "@flowforge/db";
 import {
@@ -64,6 +65,7 @@ export async function dispatchDueWorkflowExecutions(
       OR: [
         { status: "QUEUED" },
         { status: "RUNNING", leaseExpiresAt: { lte: now } },
+        { status: "RUNNING", leaseExpiresAt: null, checkpoint: { path: ["phase"], equals: "httpStarted" } },
       ],
     },
     orderBy: [{ nextDispatchAt: "asc" }, { createdAt: "asc" }],
@@ -75,6 +77,9 @@ export async function dispatchDueWorkflowExecutions(
   let failed = 0;
   let deferred = 0;
   for (const execution of due) {
+    // Primary-key recovery uses the existing bounded outbox scan, never a
+    // separate full-table JSON scan, and runs before any Redis I/O/exhaustion.
+    if (await recoverExpiredHttpAttempts(execution.id)) { failed += 1; continue; }
     const staleRunning = execution.status === "RUNNING";
     const stateCondition = staleRunning
       ? { status: "RUNNING" as const, leaseExpiresAt: { lte: now } }

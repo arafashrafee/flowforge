@@ -1,5 +1,7 @@
 import {
   z,
+  httpExecutionRequestSchema,
+  type HttpExecutionRequest,
   workflowDraftContentSchema,
   workflowExecutionInputSchema,
   type WorkflowDraftContent,
@@ -10,6 +12,8 @@ import {
 export const MAX_WORKFLOW_STEPS = 200;
 
 export type WorkflowRunErrorCode =
+  | "HTTP_OUTCOME_UNKNOWN"
+  | "HTTP_REQUEST_UNSUPPORTED"
   | "INVALID_GRAPH"
   | "INVALID_CHECKPOINT"
   | "UNSUPPORTED_NODE"
@@ -29,12 +33,48 @@ type GraphNode = WorkflowDraftContent["nodes"][number];
 type GraphEdge = WorkflowDraftContent["edges"][number];
 type Decision = { nodeId: string; branch: "true" | "false" };
 
-const checkpointSchema = z.object({
-  steps: z.array(z.string()).min(1).max(MAX_WORKFLOW_STEPS),
-  decisions: z.array(z.object({ nodeId: z.string(), branch: z.enum(["true", "false"]) }).strict()).max(MAX_WORKFLOW_STEPS),
-  nextNodeId: z.string().nullable(),
-}).strict();
-export type WorkflowCheckpoint = z.infer<typeof checkpointSchema>;
+const progressFields = {
+  steps: z.array(z.string().min(1).max(128)).min(1).max(MAX_WORKFLOW_STEPS),
+  decisions: z.array(z.object({ nodeId: z.string().min(1).max(128), branch: z.enum(["true", "false"]) }).strict()).max(MAX_WORKFLOW_STEPS),
+  nextNodeId: z.string().min(1).max(128).nullable(),
+};
+const metadataFields = {
+  statusCode: z.number().int().min(200).max(599).refine((code) => code < 300 || code > 399),
+  ok: z.boolean(), durationMs: z.number().int().min(0).max(10000), bytesReceived: z.number().int().min(0).max(65536),
+};
+export const httpResponseMetadataSchema = z.object(metadataFields).strict().refine((value) => value.ok === (value.statusCode < 300));
+const outputSchema = z.object({nodeId: z.string().min(1).max(128), ...metadataFields}).strict().refine((value) => value.ok === (value.statusCode < 300));
+const legacyCheckpointSchema = z.object(progressFields).strict();
+const versionedFields = {version: z.literal(2), ...progressFields, outputs: z.array(outputSchema).max(5)};
+const versionedCheckpointSchema = z.discriminatedUnion("phase", [
+  z.object({...versionedFields, phase: z.literal("afterDelay")}).strict(),
+  z.object({...versionedFields, phase: z.literal("afterHttp")}).strict(),
+  z.object({...versionedFields, phase: z.literal("httpStarted"), attempt: z.object({
+    id: z.string().uuid(), nodeId: z.string().min(1).max(128), claimToken: z.string().uuid(),
+    startedAt: z.string().datetime(), deadlineAt: z.string().datetime(),
+  }).strict()}).strict(),
+]);
+export type VersionedWorkflowCheckpoint = z.infer<typeof versionedCheckpointSchema>;
+export type WorkflowCheckpoint = z.infer<typeof legacyCheckpointSchema> | VersionedWorkflowCheckpoint;
+export type HttpStartedCheckpoint = Extract<VersionedWorkflowCheckpoint, {phase: "httpStarted"}>;
+export function parseWorkflowCheckpoint(raw: unknown): WorkflowCheckpoint {
+  try {
+    if (Buffer.byteLength(JSON.stringify(raw) ?? "") > 128 * 1024) return invalidCheckpoint();
+    const parsed = z.union([legacyCheckpointSchema, versionedCheckpointSchema]).safeParse(raw);
+    if (!parsed.success) return invalidCheckpoint();
+    const value = parsed.data;
+    if ("phase" in value && value.phase === "httpStarted" &&
+      Date.parse(value.attempt.deadlineAt) - Date.parse(value.attempt.startedAt) !== 10000) return invalidCheckpoint();
+    return value;
+  } catch { return invalidCheckpoint(); }
+}
+export interface WorkflowRunResult {
+  steps: string[];
+  decisions: Decision[];
+  outputs?: z.infer<typeof outputSchema>[];
+  delay?: {milliseconds: number; nextNodeId: string | null};
+  http?: {nodeId: string; nextNodeId: string | null; config: HttpExecutionRequest};
+}
 
 function invalidCheckpoint(): never {
   throw new WorkflowRunError("INVALID_CHECKPOINT", "Execution checkpoint is invalid.");
@@ -147,11 +187,14 @@ function compareCondition(config: Extract<WorkflowNodeConfig, { kind: "condition
 }
 
 /** Deterministically executes one selected path; it never evaluates code or performs I/O. */
-export function runWorkflowSnapshot(snapshot: unknown, rawInput: unknown, rawCheckpoint: unknown = null): {
-  steps: string[];
-  decisions: Decision[];
-  delay?: { milliseconds: number; nextNodeId: string | null };
-} {
+export function runWorkflowSnapshot(snapshot: unknown, rawInput: unknown, rawCheckpoint: unknown = null): WorkflowRunResult {
+  return traverseSnapshot(snapshot, rawInput, rawCheckpoint, false);
+}
+/** Internal planning capability only; never performs I/O or enables HTTP jobs. */
+export function planWorkflowHttpAttempt(snapshot: unknown, rawInput: unknown, rawCheckpoint: unknown = null): WorkflowRunResult {
+  return traverseSnapshot(snapshot, rawInput, rawCheckpoint, true);
+}
+function traverseSnapshot(snapshot: unknown, rawInput: unknown, rawCheckpoint: unknown, allowHttpIntent: boolean): WorkflowRunResult {
   const graph = validateExecutionGraph(snapshot);
   const parsedInput = workflowExecutionInputSchema.safeParse(rawInput);
   if (!parsedInput.success) {
@@ -163,14 +206,15 @@ export function runWorkflowSnapshot(snapshot: unknown, rawInput: unknown, rawChe
   for (const node of graph.nodes) outgoing.set(node.id, []);
   for (const edge of graph.edges) outgoing.get(edge.source)!.push(edge);
 
+  const strictHttpConfig = (id: string) => httpExecutionRequestSchema.safeParse(
+    (snapshot as {nodes: {id: string; data: {config: unknown}}[]}).nodes.find((item) => item.id === id)?.data.config);
   let checkpoint: WorkflowCheckpoint | null = null;
   if (rawCheckpoint !== null) {
-    const parsed = checkpointSchema.safeParse(rawCheckpoint);
-    if (!parsed.success) return invalidCheckpoint();
-    checkpoint = parsed.data;
+    checkpoint = parseWorkflowCheckpoint(rawCheckpoint);
     let expected: string | null = graph.nodes.find((node) => node.type === "manualTrigger")!.id;
     let decisionIndex = 0;
     const seen = new Set<string>();
+    let outputIndex = 0;
     for (const id of checkpoint.steps) {
       if (id !== expected || seen.has(id)) return invalidCheckpoint();
       seen.add(id);
@@ -179,17 +223,31 @@ export function runWorkflowSnapshot(snapshot: unknown, rawInput: unknown, rawChe
       if (node.type === "condition") {
         const decision = checkpoint.decisions[decisionIndex++];
         if (decision?.nodeId !== id) return invalidCheckpoint();
+        if ("phase" in checkpoint && decision.branch !== (compareCondition(node.data.config as Extract<WorkflowNodeConfig,{kind:"condition"}>,input) ? "true" : "false")) return invalidCheckpoint();
         expected = edges.find((edge) => edge.sourceHandle === decision.branch)?.target ?? null;
       } else if (node.type === "manualTrigger" || node.type === "delay") {
         expected = edges[0]?.target ?? null;
+      } else if (node.type === "httpRequest" && "outputs" in checkpoint) {
+        if (!strictHttpConfig(id).success || checkpoint.outputs[outputIndex++]?.nodeId !== id) return invalidCheckpoint();
+        expected = edges[0]?.target ?? null;
       } else return invalidCheckpoint();
     }
-    if (nodeById.get(checkpoint.steps.at(-1)!)?.type !== "delay" ||
-      decisionIndex !== checkpoint.decisions.length || expected !== checkpoint.nextNodeId ||
+    const lastType = nodeById.get(checkpoint.steps.at(-1)!)?.type;
+    if (decisionIndex !== checkpoint.decisions.length || expected !== checkpoint.nextNodeId ||
       (expected !== null && seen.has(expected))) return invalidCheckpoint();
+    if ("phase" in checkpoint) {
+      if (outputIndex !== checkpoint.outputs.length) return invalidCheckpoint();
+      if (checkpoint.phase === "httpStarted") {
+        if (expected !== checkpoint.attempt.nodeId || nodeById.get(expected ?? "")?.type !== "httpRequest") return invalidCheckpoint();
+        throw new WorkflowRunError("HTTP_OUTCOME_UNKNOWN", "HTTP attempt outcome is unknown.");
+      }
+      if (lastType !== (checkpoint.phase === "afterHttp" ? "httpRequest" : "delay")) return invalidCheckpoint();
+    } else if (lastType !== "delay") return invalidCheckpoint();
   }
   const steps: string[] = [...(checkpoint?.steps ?? [])];
   const decisions: Decision[] = [...(checkpoint?.decisions ?? [])];
+  const outputs = checkpoint && "outputs" in checkpoint ? [...checkpoint.outputs] : undefined;
+  const progress = () => ({steps, decisions, ...(outputs ? {outputs} : {})});
   const visited = new Set<string>(steps);
   let currentId: string | undefined = checkpoint
     ? checkpoint.nextNodeId ?? undefined
@@ -201,10 +259,16 @@ export function runWorkflowSnapshot(snapshot: unknown, rawInput: unknown, rawChe
     const currentNodeId: string = currentId;
     if (visited.has(currentNodeId)) return invalidGraph();
     visited.add(currentNodeId);
-    steps.push(currentNodeId);
-
     const node: GraphNode = nodeById.get(currentNodeId)!;
     const edgesForNode: GraphEdge[] = outgoing.get(currentNodeId)!;
+    if (node.type === "httpRequest" && allowHttpIntent) {
+      if ((outputs?.length ?? 0) >= 5) return invalidGraph();
+      // Inspect original config BEFORE the legacy graph schema strips options.
+      const config = strictHttpConfig(node.id);
+      if (!config.success) throw new WorkflowRunError("HTTP_REQUEST_UNSUPPORTED", "HTTP request configuration is unsupported.");
+      return {...progress(), http: {nodeId: node.id, nextNodeId: edgesForNode[0]?.target ?? null, config: config.data}};
+    }
+    steps.push(currentNodeId);
     if (node.type === "manualTrigger") {
       currentId = edgesForNode[0]?.target;
       continue;
@@ -212,7 +276,7 @@ export function runWorkflowSnapshot(snapshot: unknown, rawInput: unknown, rawChe
     if (node.type === "delay") {
       const config = node.data.config as Extract<WorkflowNodeConfig, { kind: "delay" }>;
       const unitMs = { seconds: 1000, minutes: 60000, hours: 3600000 };
-      return { steps, decisions, delay: {
+      return { ...progress(), delay: {
         milliseconds: Math.ceil(config.amount * unitMs[config.unit]),
         nextNodeId: edgesForNode[0]?.target ?? null,
       } };
@@ -229,5 +293,5 @@ export function runWorkflowSnapshot(snapshot: unknown, rawInput: unknown, rawChe
     currentId = selectedEdge?.target;
   }
 
-  return { steps, decisions };
+  return progress();
 }
