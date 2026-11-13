@@ -75,7 +75,18 @@ async function connectionAnswers(resolver: HttpPolicyResolver, hostname: string,
     });
     const results = await Promise.race([
       // Absolute names avoid search suffixes. No OS lookup, cache, address-family fallback or retry.
-      Promise.allSettled([resolver.resolve4(`${hostname}.`), resolver.resolve6(`${hostname}.`)]), interrupted,
+      // Attach settlement handlers before either adapter runs: a synchronous
+      // throw must not orphan the other family's rejected promise.
+      Promise.allSettled([
+        Promise.resolve().then(() => {
+          if (signal?.aborted) return reject("HTTP_DNS_ABORTED");
+          return resolver.resolve4(`${hostname}.`);
+        }),
+        Promise.resolve().then(() => {
+          if (signal?.aborted) return reject("HTTP_DNS_ABORTED");
+          return resolver.resolve6(`${hostname}.`);
+        }),
+      ]), interrupted,
     ]);
     const addresses: string[] = [];
     for (let index = 0; index < results.length; index += 1) {

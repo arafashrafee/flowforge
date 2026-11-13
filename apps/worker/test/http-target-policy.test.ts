@@ -1,3 +1,5 @@
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { httpExecutionRequestSchema, httpAllowedTargetsEnvironmentSchema } from "@flowforge/validation";
 import { HTTP_DENIED_IPV4_CIDRS, HTTP_DENIED_IPV6_CIDRS } from "../src/http/non-public-ranges.js";
@@ -166,6 +168,53 @@ describe("connection-scoped target policy (no actual DNS or sockets)", () => {
     await expect(policy().withConnectionTarget(request(), () => dns, connect)).rejects.toThrow(code("HTTP_DNS_FAILED"));
     expect(connect).not.toHaveBeenCalled();
   });
+  it.each([
+    ["reject", "throw"], ["throw", "reject"], ["throw", "throw"], ["reject", "reject"],
+  ])("contains IPv4 %s / IPv6 %s failures in a real Node process", (v4Mode, v6Mode) => {
+    const script = `
+      import { createHttpTargetPolicy } from './src/http/target-policy.ts';
+      const url = 'https://api.example.com/health';
+      const calls = { ipv4: 0, ipv6: 0, cancelled: 0, connected: 0 };
+      const fail = (family, mode) => {
+        calls[family]++;
+        const error = new Error('DNS_RAW_SECRET_SENTINEL_' + family);
+        if (mode === 'throw') throw error;
+        return Promise.reject(error);
+      };
+      let outcome, errorText, hasCause;
+      try {
+        await createHttpTargetPolicy({ allowedTargets: [url] }).withConnectionTarget(
+          { kind: 'httpRequest', method: 'GET', url, headers: [], body: '' },
+          () => ({
+            resolve4: () => fail('ipv4', ${JSON.stringify(v4Mode)}),
+            resolve6: () => fail('ipv6', ${JSON.stringify(v6Mode)}),
+            cancel() { calls.cancelled++; },
+          }),
+          async () => { calls.connected++; },
+        );
+      } catch (error) {
+        outcome = error.code; errorText = String(error) + JSON.stringify(error);
+        hasCause = 'cause' in error;
+      }
+      // Do not install an unhandledRejection listener: an orphan promise must
+      // crash the child and fail the test, rather than being hidden by Vitest.
+      await new Promise((resolve) => setImmediate(resolve));
+      console.log(JSON.stringify({ outcome, errorText, hasCause, calls }));
+    `;
+    const child = spawnSync(process.execPath, ["--unhandled-rejections=strict", "--import", "tsx", "--input-type=module", "--eval", script], {
+      cwd: fileURLToPath(new URL("..", import.meta.url)),
+      env: { ...process.env, TSX_DISABLE_CACHE: "1" },
+      encoding: "utf8", timeout: 10000,
+    });
+    expect(child.error).toBeUndefined();
+    expect(child.signal).toBeNull();
+    expect(child.status).toBe(0);
+    expect(child.stderr).not.toMatch(/DNS_RAW_SECRET_SENTINEL|UnhandledPromiseRejection|unhandled rejection/i);
+    const result = JSON.parse(child.stdout) as { outcome: string; errorText: string; hasCause: boolean; calls: Record<string, number> };
+    expect(result).toMatchObject({ outcome: "HTTP_DNS_FAILED", hasCause: false,
+      calls: { ipv4: 1, ipv6: 1, cancelled: 1, connected: 0 } });
+    expect(result.errorText).not.toContain("DNS_RAW_SECRET_SENTINEL");
+  });
   it("allows one ENODATA family but rejects empty, invalid-family and excessive answers", async () => {
     const dns = resolver(); dns.resolve6 = noData;
     expect(await policy().withConnectionTarget(request(), () => dns, async () => true)).toBe(true);
@@ -203,6 +252,26 @@ describe("connection-scoped target policy (no actual DNS or sockets)", () => {
     await expect(policy().withConnectionTarget(request(), () => { controller.abort(); return dns; }, connect, controller.signal))
       .rejects.toThrow(code("HTTP_DNS_ABORTED"));
     expect(dns.resolve4).not.toHaveBeenCalled(); expect(dns.resolve6).not.toHaveBeenCalled();
+    expect(dns.cancel).toHaveBeenCalledOnce(); expect(connect).not.toHaveBeenCalled();
+  });
+  it("cancels before deferred DNS calls without invoking either family", async () => {
+    const dns = resolver();
+    const controller = new AbortController();
+    const connect = vi.fn();
+    const pending = policy().withConnectionTarget(request(), () => dns, connect, controller.signal);
+    const assertion = expect(pending).rejects.toThrow(code("HTTP_DNS_ABORTED"));
+    controller.abort(); await assertion;
+    expect(dns.resolve4).not.toHaveBeenCalled(); expect(dns.resolve6).not.toHaveBeenCalled();
+    expect(dns.cancel).toHaveBeenCalledOnce(); expect(connect).not.toHaveBeenCalled();
+  });
+  it("does not start the second family when the first invocation aborts", async () => {
+    const dns = resolver();
+    const controller = new AbortController();
+    dns.resolve4 = vi.fn(() => { controller.abort(); return Promise.resolve(["93.184.216.34"]); });
+    const connect = vi.fn();
+    await expect(policy().withConnectionTarget(request(), () => dns, connect, controller.signal))
+      .rejects.toThrow(code("HTTP_DNS_ABORTED"));
+    expect(dns.resolve4).toHaveBeenCalledOnce(); expect(dns.resolve6).not.toHaveBeenCalled();
     expect(dns.cancel).toHaveBeenCalledOnce(); expect(connect).not.toHaveBeenCalled();
   });
   it("applies operator deny lists without allowing overrides of reserved ranges", async () => {
