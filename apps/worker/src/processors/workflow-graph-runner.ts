@@ -1,4 +1,5 @@
 import {
+  z,
   workflowDraftContentSchema,
   workflowExecutionInputSchema,
   type WorkflowDraftContent,
@@ -10,6 +11,7 @@ export const MAX_WORKFLOW_STEPS = 200;
 
 export type WorkflowRunErrorCode =
   | "INVALID_GRAPH"
+  | "INVALID_CHECKPOINT"
   | "UNSUPPORTED_NODE"
   | "MISSING_CONDITION_FIELD"
   | "INVALID_CONDITION_VALUE"
@@ -26,6 +28,17 @@ export class WorkflowRunError extends Error {
 type GraphNode = WorkflowDraftContent["nodes"][number];
 type GraphEdge = WorkflowDraftContent["edges"][number];
 type Decision = { nodeId: string; branch: "true" | "false" };
+
+const checkpointSchema = z.object({
+  steps: z.array(z.string()).min(1).max(MAX_WORKFLOW_STEPS),
+  decisions: z.array(z.object({ nodeId: z.string(), branch: z.enum(["true", "false"]) }).strict()).max(MAX_WORKFLOW_STEPS),
+  nextNodeId: z.string().nullable(),
+}).strict();
+export type WorkflowCheckpoint = z.infer<typeof checkpointSchema>;
+
+function invalidCheckpoint(): never {
+  throw new WorkflowRunError("INVALID_CHECKPOINT", "Execution checkpoint is invalid.");
+}
 
 function invalidGraph(): never {
   throw new WorkflowRunError("INVALID_GRAPH", "Published workflow graph is invalid.");
@@ -134,9 +147,10 @@ function compareCondition(config: Extract<WorkflowNodeConfig, { kind: "condition
 }
 
 /** Deterministically executes one selected path; it never evaluates code or performs I/O. */
-export function runWorkflowSnapshot(snapshot: unknown, rawInput: unknown): {
+export function runWorkflowSnapshot(snapshot: unknown, rawInput: unknown, rawCheckpoint: unknown = null): {
   steps: string[];
   decisions: Decision[];
+  delay?: { milliseconds: number; nextNodeId: string | null };
 } {
   const graph = validateExecutionGraph(snapshot);
   const parsedInput = workflowExecutionInputSchema.safeParse(rawInput);
@@ -149,10 +163,37 @@ export function runWorkflowSnapshot(snapshot: unknown, rawInput: unknown): {
   for (const node of graph.nodes) outgoing.set(node.id, []);
   for (const edge of graph.edges) outgoing.get(edge.source)!.push(edge);
 
-  const steps: string[] = [];
-  const decisions: Decision[] = [];
-  const visited = new Set<string>();
-  let currentId: string | undefined = graph.nodes.find((node) => node.type === "manualTrigger")!.id;
+  let checkpoint: WorkflowCheckpoint | null = null;
+  if (rawCheckpoint !== null) {
+    const parsed = checkpointSchema.safeParse(rawCheckpoint);
+    if (!parsed.success) return invalidCheckpoint();
+    checkpoint = parsed.data;
+    let expected: string | null = graph.nodes.find((node) => node.type === "manualTrigger")!.id;
+    let decisionIndex = 0;
+    const seen = new Set<string>();
+    for (const id of checkpoint.steps) {
+      if (id !== expected || seen.has(id)) return invalidCheckpoint();
+      seen.add(id);
+      const node = nodeById.get(id)!;
+      const edges: GraphEdge[] = outgoing.get(id)!;
+      if (node.type === "condition") {
+        const decision = checkpoint.decisions[decisionIndex++];
+        if (decision?.nodeId !== id) return invalidCheckpoint();
+        expected = edges.find((edge) => edge.sourceHandle === decision.branch)?.target ?? null;
+      } else if (node.type === "manualTrigger" || node.type === "delay") {
+        expected = edges[0]?.target ?? null;
+      } else return invalidCheckpoint();
+    }
+    if (nodeById.get(checkpoint.steps.at(-1)!)?.type !== "delay" ||
+      decisionIndex !== checkpoint.decisions.length || expected !== checkpoint.nextNodeId ||
+      (expected !== null && seen.has(expected))) return invalidCheckpoint();
+  }
+  const steps: string[] = [...(checkpoint?.steps ?? [])];
+  const decisions: Decision[] = [...(checkpoint?.decisions ?? [])];
+  const visited = new Set<string>(steps);
+  let currentId: string | undefined = checkpoint
+    ? checkpoint.nextNodeId ?? undefined
+    : graph.nodes.find((node) => node.type === "manualTrigger")!.id;
   while (currentId !== undefined) {
     if (steps.length >= MAX_WORKFLOW_STEPS) {
       throw new WorkflowRunError("STEP_LIMIT_EXCEEDED", "Workflow exceeded the execution step limit.");
@@ -167,6 +208,14 @@ export function runWorkflowSnapshot(snapshot: unknown, rawInput: unknown): {
     if (node.type === "manualTrigger") {
       currentId = edgesForNode[0]?.target;
       continue;
+    }
+    if (node.type === "delay") {
+      const config = node.data.config as Extract<WorkflowNodeConfig, { kind: "delay" }>;
+      const unitMs = { seconds: 1000, minutes: 60000, hours: 3600000 };
+      return { steps, decisions, delay: {
+        milliseconds: Math.ceil(config.amount * unitMs[config.unit]),
+        nextNodeId: edgesForNode[0]?.target ?? null,
+      } };
     }
     if (node.type !== "condition") {
       throw new WorkflowRunError("UNSUPPORTED_NODE", "Selected execution path contains an unsupported node.");

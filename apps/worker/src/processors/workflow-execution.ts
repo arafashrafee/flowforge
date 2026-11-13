@@ -1,7 +1,8 @@
 import type { Job } from "bullmq";
 import { db } from "@flowforge/db";
 import { workflowExecutionJobPayloadSchema } from "@flowforge/validation";
-import { runWorkflowSnapshot, WorkflowRunError } from "./workflow-graph-runner.js";
+import { executionDatabaseTime as databaseTime } from "../execution-time.js";
+import { runWorkflowSnapshot, WorkflowRunError, type WorkflowCheckpoint } from "./workflow-graph-runner.js";
 
 export const WORKFLOW_EXECUTION_LEASE_MS = 60_000;
 export const MAX_WORKFLOW_PROCESSING_ATTEMPTS = 5;
@@ -12,82 +13,81 @@ export async function failClaimedExecution(
   errorCode: string,
   errorMessage: string,
 ): Promise<boolean> {
-  const result = await db.workflowExecution.updateMany({
-    where: { id: executionId, status: "RUNNING", claimToken },
-    data: {
-      status: "FAILED",
-      finishedAt: new Date(),
-      claimToken: null,
-      leaseExpiresAt: null,
-      errorCode,
-      errorMessage,
-    },
-  });
-  return result.count === 1;
+  const count = await db.$executeRaw`
+    UPDATE "WorkflowExecution"
+    SET "status" = 'FAILED', "finishedAt" = ${databaseTime}, "updatedAt" = ${databaseTime},
+        "claimToken" = NULL, "leaseExpiresAt" = NULL,
+        "errorCode" = ${errorCode}, "errorMessage" = ${errorMessage}
+    WHERE "id" = ${executionId} AND "status" = 'RUNNING' AND "claimToken" = ${claimToken}
+      AND "leaseExpiresAt" > ${databaseTime}
+  `;
+  return count === 1;
 }
 
 export async function completeClaimedExecution(
   executionId: string,
   claimToken: string,
-  finishedAt = new Date(),
 ): Promise<boolean> {
-  const completed = await db.workflowExecution.updateMany({
-    where: { id: executionId, status: "RUNNING", claimToken },
-    data: {
-      status: "COMPLETED",
-      finishedAt,
-      claimToken: null,
-      leaseExpiresAt: null,
-      errorCode: null,
-      errorMessage: null,
-    },
-  });
-  return completed.count === 1;
+  const count = await db.$executeRaw`
+    UPDATE "WorkflowExecution"
+    SET "status" = 'COMPLETED', "finishedAt" = ${databaseTime}, "updatedAt" = ${databaseTime},
+        "claimToken" = NULL, "leaseExpiresAt" = NULL, "errorCode" = NULL, "errorMessage" = NULL
+    WHERE "id" = ${executionId} AND "status" = 'RUNNING' AND "claimToken" = ${claimToken}
+      AND "leaseExpiresAt" > ${databaseTime}
+  `;
+  return count === 1;
+}
+
+/** Persist progress and relinquish ownership in one fenced database update. */
+export async function suspendClaimedExecution(
+  executionId: string,
+  claimToken: string,
+  checkpoint: WorkflowCheckpoint,
+  milliseconds: number,
+): Promise<boolean> {
+  const count = await db.$executeRaw`
+    UPDATE "WorkflowExecution"
+    SET "status" = 'QUEUED', "checkpoint" = ${JSON.stringify(checkpoint)}::jsonb,
+        "checkpointRevision" = "checkpointRevision" + 1,
+        "wakeAt" = ${databaseTime} + ${milliseconds} * INTERVAL '1 millisecond',
+        "nextDispatchAt" = ${databaseTime}, "updatedAt" = ${databaseTime},
+        "dispatchAttempts" = 0, "processingAttempts" = 0,
+        "claimToken" = NULL, "leaseExpiresAt" = NULL
+    WHERE "id" = ${executionId} AND "status" = 'RUNNING' AND "claimToken" = ${claimToken}
+      AND "leaseExpiresAt" > ${databaseTime}
+  `;
+  return count === 1;
 }
 
 export async function claimWorkflowExecution(
   executionId: string,
-  now = new Date(),
   claimToken = crypto.randomUUID(),
 ): Promise<{ claimed: true; claimToken: string } | { claimed: false; status: string }> {
-  const claimed = await db.workflowExecution.updateMany({
-    where: {
-      id: executionId,
-      processingAttempts: { lt: MAX_WORKFLOW_PROCESSING_ATTEMPTS },
-      OR: [
-        { status: "QUEUED" },
-        { status: "RUNNING", leaseExpiresAt: { lte: now } },
-      ],
-    },
-    data: {
-      status: "RUNNING",
-      startedAt: now,
-      processingAttempts: { increment: 1 },
-      claimToken,
-      leaseExpiresAt: new Date(now.getTime() + WORKFLOW_EXECUTION_LEASE_MS),
-    },
-  });
-  if (claimed.count === 1) return { claimed: true, claimToken };
+  // Eligibility and ownership change in one statement. Queue arrival time
+  // and the consuming worker's wall clock cannot make a checkpoint due.
+  const claimed = await db.$executeRaw`
+    UPDATE "WorkflowExecution"
+    SET "status" = 'RUNNING', "startedAt" = COALESCE("startedAt", ${databaseTime}),
+        "processingAttempts" = "processingAttempts" + 1, "claimToken" = ${claimToken},
+        "leaseExpiresAt" = ${databaseTime} + ${WORKFLOW_EXECUTION_LEASE_MS} * INTERVAL '1 millisecond',
+        "updatedAt" = ${databaseTime}
+    WHERE "id" = ${executionId} AND "processingAttempts" < ${MAX_WORKFLOW_PROCESSING_ATTEMPTS}
+      AND ("wakeAt" IS NULL OR "wakeAt" <= ${databaseTime})
+      AND ("status" = 'QUEUED' OR ("status" = 'RUNNING' AND "leaseExpiresAt" <= ${databaseTime}))
+  `;
+  if (claimed === 1) return { claimed: true, claimToken };
 
-  const exhausted = await db.workflowExecution.updateMany({
-    where: {
-      id: executionId,
-      processingAttempts: { gte: MAX_WORKFLOW_PROCESSING_ATTEMPTS },
-      OR: [
-        { status: "QUEUED" },
-        { status: "RUNNING", leaseExpiresAt: { lte: now } },
-      ],
-    },
-    data: {
-      status: "FAILED",
-      finishedAt: now,
-      claimToken: null,
-      leaseExpiresAt: null,
-      errorCode: "PROCESSING_RETRIES_EXHAUSTED",
-      errorMessage: "Execution processing could not be recovered.",
-    },
-  });
-  if (exhausted.count === 1) return { claimed: false, status: "failed" };
+  const exhausted = await db.$executeRaw`
+    UPDATE "WorkflowExecution"
+    SET "status" = 'FAILED', "finishedAt" = ${databaseTime}, "updatedAt" = ${databaseTime},
+        "claimToken" = NULL, "leaseExpiresAt" = NULL,
+        "errorCode" = 'PROCESSING_RETRIES_EXHAUSTED',
+        "errorMessage" = 'Execution processing could not be recovered.'
+    WHERE "id" = ${executionId} AND "processingAttempts" >= ${MAX_WORKFLOW_PROCESSING_ATTEMPTS}
+      AND ("wakeAt" IS NULL OR "wakeAt" <= ${databaseTime})
+      AND ("status" = 'QUEUED' OR ("status" = 'RUNNING' AND "leaseExpiresAt" <= ${databaseTime}))
+  `;
+  if (exhausted === 1) return { claimed: false, status: "failed" };
 
   const current = await db.workflowExecution.findUnique({
     where: { id: executionId },
@@ -126,7 +126,10 @@ export async function processWorkflowExecutionJob(job: Job): Promise<{
 
   let result: ReturnType<typeof runWorkflowSnapshot>;
   try {
-    result = runWorkflowSnapshot(execution.publishedVersion.content, execution.input);
+    if (execution.checkpointRevision > 0 && (execution.checkpoint == null || execution.wakeAt == null)) {
+      throw new WorkflowRunError("INVALID_CHECKPOINT", "Execution checkpoint is missing.");
+    }
+    result = runWorkflowSnapshot(execution.publishedVersion.content, execution.input, execution.checkpoint);
   } catch (error) {
     if (!(error instanceof WorkflowRunError)) throw error;
     const failed = await failClaimedExecution(
@@ -136,6 +139,13 @@ export async function processWorkflowExecutionJob(job: Job): Promise<{
       error.message,
     );
     return { executionId: payload.executionId, status: failed ? "failed" : "stale" };
+  }
+
+  if (result.delay) {
+    const suspended = await suspendClaimedExecution(payload.executionId, claim.claimToken, {
+      steps: result.steps, decisions: result.decisions, nextNodeId: result.delay.nextNodeId,
+    }, result.delay.milliseconds);
+    return { executionId: payload.executionId, status: suspended ? "waiting" : "stale" };
   }
 
   const completed = await completeClaimedExecution(payload.executionId, claim.claimToken);
