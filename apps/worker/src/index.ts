@@ -36,6 +36,9 @@ async function main(): Promise<void> {
       processingAttempts: true,
       claimToken: true,
       leaseExpiresAt: true,
+      checkpoint: true,
+      checkpointRevision: true,
+      wakeAt: true,
     },
   });
 

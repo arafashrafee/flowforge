@@ -118,3 +118,59 @@ describe("safe workflow graph runner", () => {
     );
   });
 });
+
+function delay(id: string, amount = 1, unit = "seconds") {
+  return { id, type: "delay", position: { x: 0, y: 0 }, data: {
+    kind: "delay", label: "Delay", description: "", config: { kind: "delay", amount, unit },
+  } };
+}
+
+describe("durable delay traversal", () => {
+  it("suspends and resumes mixed graphs without repeating the trigger or delay", () => {
+    const graph = snapshot([trigger, condition("check"), delay("wait"), condition("end")], [
+      { id: "a", source: "trigger", target: "check" },
+      { id: "b", source: "check", sourceHandle: "true", target: "wait" },
+      { id: "c", source: "wait", target: "end" },
+    ]);
+    const first = runWorkflowSnapshot(graph, { state: "ready" });
+    expect(first).toEqual({ steps: ["trigger", "check", "wait"], decisions: [{ nodeId: "check", branch: "true" }],
+      delay: { milliseconds: 1000, nextNodeId: "end" } });
+    expect(runWorkflowSnapshot(graph, { state: "ready" }, {
+      steps: first.steps, decisions: first.decisions, nextNodeId: "end",
+    })).toEqual({ steps: ["trigger", "check", "wait", "end"], decisions: [
+      { nodeId: "check", branch: "true" }, { nodeId: "end", branch: "true" },
+    ] });
+  });
+
+  it("waits for a terminal delay and supports multiple successive checkpoints", () => {
+    const graph = snapshot([trigger, delay("one"), delay("two", 24, "hours")], [
+      { id: "a", source: "trigger", target: "one" }, { id: "b", source: "one", target: "two" },
+    ]);
+    const first = runWorkflowSnapshot(graph, {});
+    expect(first.delay).toEqual({ milliseconds: 1000, nextNodeId: "two" });
+    const second = runWorkflowSnapshot(graph, {}, { steps: first.steps, decisions: [], nextNodeId: "two" });
+    expect(second.delay).toEqual({ milliseconds: 86400000, nextNodeId: null });
+    expect(runWorkflowSnapshot(graph, {}, { steps: second.steps, decisions: [], nextNodeId: null }))
+      .toEqual({ steps: ["trigger", "one", "two"], decisions: [] });
+  });
+
+  it.each([[0, "seconds"], [-1, "seconds"], [25, "hours"], [1441, "minutes"], [0.0001, "seconds"], [Infinity, "seconds"]])(
+    "rejects invalid delay %s %s", (amount, unit) => {
+      expect(() => runWorkflowSnapshot(snapshot([trigger, delay("bad", amount as number, unit as string)], [
+        { id: "a", source: "trigger", target: "bad" },
+      ]), {})).toThrowError(expect.objectContaining({ code: "INVALID_GRAPH" }));
+    },
+  );
+
+  it("rejects corrupted checkpoints instead of restarting or skipping nodes", () => {
+    const graph = snapshot([trigger, delay("wait"), condition("end")], [
+      { id: "a", source: "trigger", target: "wait" }, { id: "b", source: "wait", target: "end" },
+    ]);
+    for (const checkpoint of [
+      { steps: ["trigger", "wait"], decisions: [], nextNodeId: "trigger" },
+      { steps: ["trigger"], decisions: [], nextNodeId: "end" },
+      { steps: ["trigger", "wait"], decisions: [], nextNodeId: null },
+      { steps: ["wait"], decisions: [], nextNodeId: "end" },
+    ]) expect(() => runWorkflowSnapshot(graph, {}, checkpoint)).toThrowError(expect.objectContaining({ code: "INVALID_CHECKPOINT" }));
+  });
+});

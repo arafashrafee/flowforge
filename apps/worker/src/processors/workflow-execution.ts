@@ -1,7 +1,7 @@
 import type { Job } from "bullmq";
 import { db } from "@flowforge/db";
 import { workflowExecutionJobPayloadSchema } from "@flowforge/validation";
-import { runWorkflowSnapshot, WorkflowRunError } from "./workflow-graph-runner.js";
+import { runWorkflowSnapshot, WorkflowRunError, type WorkflowCheckpoint } from "./workflow-graph-runner.js";
 
 export const WORKFLOW_EXECUTION_LEASE_MS = 60_000;
 export const MAX_WORKFLOW_PROCESSING_ATTEMPTS = 5;
@@ -13,7 +13,7 @@ export async function failClaimedExecution(
   errorMessage: string,
 ): Promise<boolean> {
   const result = await db.workflowExecution.updateMany({
-    where: { id: executionId, status: "RUNNING", claimToken },
+    where: { id: executionId, status: "RUNNING", claimToken, leaseExpiresAt: { gt: new Date() } },
     data: {
       status: "FAILED",
       finishedAt: new Date(),
@@ -32,7 +32,7 @@ export async function completeClaimedExecution(
   finishedAt = new Date(),
 ): Promise<boolean> {
   const completed = await db.workflowExecution.updateMany({
-    where: { id: executionId, status: "RUNNING", claimToken },
+    where: { id: executionId, status: "RUNNING", claimToken, leaseExpiresAt: { gt: new Date() } },
     data: {
       status: "COMPLETED",
       finishedAt,
@@ -45,6 +45,31 @@ export async function completeClaimedExecution(
   return completed.count === 1;
 }
 
+/** Persist progress and relinquish ownership in one fenced database update. */
+export async function suspendClaimedExecution(
+  executionId: string,
+  claimToken: string,
+  checkpoint: WorkflowCheckpoint,
+  milliseconds: number,
+): Promise<boolean> {
+  const now = new Date();
+  const suspended = await db.workflowExecution.updateMany({
+    where: { id: executionId, status: "RUNNING", claimToken, leaseExpiresAt: { gt: now } },
+    data: {
+      status: "QUEUED",
+      checkpoint,
+      checkpointRevision: { increment: 1 },
+      wakeAt: new Date(now.getTime() + milliseconds),
+      nextDispatchAt: now,
+      dispatchAttempts: 0,
+      processingAttempts: 0,
+      claimToken: null,
+      leaseExpiresAt: null,
+    },
+  });
+  return suspended.count === 1;
+}
+
 export async function claimWorkflowExecution(
   executionId: string,
   now = new Date(),
@@ -54,6 +79,7 @@ export async function claimWorkflowExecution(
     where: {
       id: executionId,
       processingAttempts: { lt: MAX_WORKFLOW_PROCESSING_ATTEMPTS },
+      AND: [{ OR: [{ wakeAt: null }, { wakeAt: { lte: now } }] }],
       OR: [
         { status: "QUEUED" },
         { status: "RUNNING", leaseExpiresAt: { lte: now } },
@@ -73,6 +99,7 @@ export async function claimWorkflowExecution(
     where: {
       id: executionId,
       processingAttempts: { gte: MAX_WORKFLOW_PROCESSING_ATTEMPTS },
+      AND: [{ OR: [{ wakeAt: null }, { wakeAt: { lte: now } }] }],
       OR: [
         { status: "QUEUED" },
         { status: "RUNNING", leaseExpiresAt: { lte: now } },
@@ -126,7 +153,7 @@ export async function processWorkflowExecutionJob(job: Job): Promise<{
 
   let result: ReturnType<typeof runWorkflowSnapshot>;
   try {
-    result = runWorkflowSnapshot(execution.publishedVersion.content, execution.input);
+    result = runWorkflowSnapshot(execution.publishedVersion.content, execution.input, execution.checkpoint);
   } catch (error) {
     if (!(error instanceof WorkflowRunError)) throw error;
     const failed = await failClaimedExecution(
@@ -136,6 +163,13 @@ export async function processWorkflowExecutionJob(job: Job): Promise<{
       error.message,
     );
     return { executionId: payload.executionId, status: failed ? "failed" : "stale" };
+  }
+
+  if (result.delay) {
+    const suspended = await suspendClaimedExecution(payload.executionId, claim.claimToken, {
+      steps: result.steps, decisions: result.decisions, nextNodeId: result.delay.nextNodeId,
+    }, result.delay.milliseconds);
+    return { executionId: payload.executionId, status: suspended ? "waiting" : "stale" };
   }
 
   const completed = await completeClaimedExecution(payload.executionId, claim.claimToken);

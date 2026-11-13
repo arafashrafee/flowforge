@@ -42,6 +42,9 @@ export const conditionConfigSchema = z.object({
   value: z.string().trim().max(500),
 });
 
+export const MAX_WORKFLOW_DELAY_MS = 24 * 60 * 60 * 1000;
+const delayUnitMs = { seconds: 1000, minutes: 60000, hours: 3600000 } as const;
+
 export const delayConfigSchema = z.object({
   kind: z.literal("delay"),
   amount: z.coerce.number().finite().gt(0).max(86400),
@@ -77,6 +80,12 @@ export const workflowDraftNodeSchema = z
   })
   .strict()
   .superRefine((node, ctx) => {
+    if (node.data.config.kind === "delay") {
+      const milliseconds = node.data.config.amount * delayUnitMs[node.data.config.unit];
+      if (milliseconds < 1 || milliseconds > MAX_WORKFLOW_DELAY_MS) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Delay must be between 1 millisecond and 24 hours.", path: ["data", "config", "amount"] });
+      }
+    }
     if (node.type !== node.data.kind) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Node type must match its configuration kind.", path: ["type"] });
     }

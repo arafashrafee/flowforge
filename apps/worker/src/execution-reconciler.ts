@@ -12,7 +12,7 @@ const MAX_BATCH_SIZE = 50;
 const ENQUEUE_TIMEOUT_MS = 5_000;
 const MAX_BACKOFF_MS = 60_000;
 
-type Enqueue = (executionId: string, dispatchAttempt: number) => Promise<unknown>;
+type Enqueue = (executionId: string, dispatchAttempt: number, checkpointRevision: number, delayMs: number) => Promise<unknown>;
 
 function dispatchBackoffMs(attempt: number): number {
   return Math.min(2_000 * 2 ** (attempt - 1), MAX_BACKOFF_MS);
@@ -32,10 +32,13 @@ async function withTimeout<T>(operation: Promise<T>): Promise<T> {
   }
 }
 
-async function addExecutionJob(queue: Queue, executionId: string, dispatchAttempt: number): Promise<unknown> {
+async function addExecutionJob(queue: Queue, executionId: string, dispatchAttempt: number, checkpointRevision: number, delayMs: number): Promise<unknown> {
   const payload = workflowExecutionJobPayloadSchema.parse({ executionId });
   return withTimeout(queue.add(WORKFLOW_EXECUTION_JOB_NAME, payload, {
-    jobId: `workflow-execution-${executionId}-${dispatchAttempt}`,
+    jobId: checkpointRevision === 0
+      ? `workflow-execution-${executionId}-${dispatchAttempt}`
+      : `workflow-execution-${executionId}-checkpoint-${checkpointRevision}-${dispatchAttempt}`,
+    delay: delayMs,
     attempts: 3,
     backoff: { type: "exponential", delay: 2_000 },
     removeOnComplete: { age: 3_600, count: 1_000 },
@@ -52,7 +55,7 @@ export async function dispatchDueWorkflowExecutions(
   options: { now?: Date; enqueue?: Enqueue } = {},
 ): Promise<{ dispatched: number; failed: number; deferred: number }> {
   const now = options.now ?? new Date();
-  const enqueue = options.enqueue ?? ((id, attempt) => addExecutionJob(queue, id, attempt));
+  const enqueue = options.enqueue ?? ((id, attempt, revision, delay) => addExecutionJob(queue, id, attempt, revision, delay));
   const due = await db.workflowExecution.findMany({
     where: {
       nextDispatchAt: { lte: now },
@@ -63,7 +66,7 @@ export async function dispatchDueWorkflowExecutions(
     },
     orderBy: [{ nextDispatchAt: "asc" }, { createdAt: "asc" }],
     take: MAX_BATCH_SIZE,
-    select: { id: true, status: true, dispatchAttempts: true },
+    select: { id: true, status: true, dispatchAttempts: true, checkpointRevision: true, wakeAt: true },
   });
 
   let dispatched = 0;
@@ -79,6 +82,7 @@ export async function dispatchDueWorkflowExecutions(
       const terminal = await db.workflowExecution.updateMany({
         where: {
           id: execution.id,
+          checkpointRevision: execution.checkpointRevision,
           ...stateCondition,
           dispatchAttempts: { gte: MAX_EXECUTION_DISPATCH_ATTEMPTS },
           nextDispatchAt: { lte: now },
@@ -100,19 +104,20 @@ export async function dispatchDueWorkflowExecutions(
     const reserved = await db.workflowExecution.updateMany({
       where: {
         id: execution.id,
+        checkpointRevision: execution.checkpointRevision,
         ...stateCondition,
         dispatchAttempts: execution.dispatchAttempts,
         nextDispatchAt: { lte: now },
       },
       data: {
         dispatchAttempts: { increment: 1 },
-        nextDispatchAt: new Date(now.getTime() + dispatchBackoffMs(nextAttempt)),
+        nextDispatchAt: new Date(Math.max(now.getTime(), execution.wakeAt?.getTime() ?? 0) + dispatchBackoffMs(nextAttempt)),
       },
     });
     if (reserved.count === 0) continue;
 
     try {
-      await enqueue(execution.id, nextAttempt);
+      await enqueue(execution.id, nextAttempt, execution.checkpointRevision, Math.max(0, (execution.wakeAt?.getTime() ?? 0) - now.getTime()));
       dispatched += 1;
     } catch {
       // Keep error details (which may contain connection configuration) out of logs.

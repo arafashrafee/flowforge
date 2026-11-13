@@ -169,6 +169,10 @@ model WorkflowExecution {
   dispatchAttempts   Int                     @default(0)
   nextDispatchAt     DateTime                @default(now())
   processingAttempts Int                     @default(0)
+  /// Durable progress at the last delay; QUEUED + wakeAt means waiting.
+  checkpoint         Json?
+  checkpointRevision Int                     @default(0)
+  wakeAt             DateTime?
   claimToken         String?
   leaseExpiresAt     DateTime?
   startedAt          DateTime?
