@@ -7,7 +7,7 @@ import type { Prisma } from "@flowforge/db";
 import { testDatabaseUrl } from "./integration/database";
 process.env.DATABASE_URL = testDatabaseUrl();
 const {db} = await import("@flowforge/db");
-const {claimWorkflowExecution,processWorkflowExecutionJob,completeClaimedExecution,suspendClaimedExecution,failClaimedExecution} = await import("../../worker/src/processors/workflow-execution.js");
+const {claimWorkflowExecution,processWorkflowExecutionJob,createGuardedWorkflowExecutionProcessor,completeClaimedExecution,suspendClaimedExecution,failClaimedExecution} = await import("../../worker/src/processors/workflow-execution.js");
 const {runDurableHttpAttempt,recoverExpiredHttpAttempts} = await import("../../worker/src/http/durable-attempt.js");
 const {dispatchDueWorkflowExecutions} = await import("../../worker/src/execution-reconciler.js");
 const {HttpTargetPolicyError} = await import("../../worker/src/http/target-policy.js");
@@ -215,5 +215,152 @@ describe("durable HTTP admission with stub transport only",()=>{
       expect(await recoverExpiredHttpAttempts(id)).toBe(1);return metadata;
     });
     expect((await read(id)).errorCode).toBe("HTTP_OUTCOME_UNKNOWN");
+  });
+});
+
+
+describe("guarded HTTP graph processor (injected stubs only)", () => {
+  const allowedTargets = ["https://api.example.com/health"];
+  const branchGraph = () => ({schemaVersion: 1, nodes: [...graph.nodes,
+    node("check", {kind: "condition", field: "ok", operator: "equals", value: "true", nodeOutput: {nodeId: "http", field: "ok"}}),
+    node("yes", {kind: "delay", amount: 1, unit: "seconds"}), node("no", {kind: "delay", amount: 2, unit: "seconds"})],
+    edges: [...graph.edges, {id: "b", source: "http", target: "check"},
+      {id: "c", source: "check", target: "yes", sourceHandle: "true"}, {id: "d", source: "check", target: "no", sourceHandle: "false"}]});
+
+  it.each([200, 503])("runs HTTP -> condition -> Delay -> restart with status %s", async (statusCode) => {
+    const content = branchGraph(), id = await create(content);
+    await db.workflowExecution.update({where: {id}, data: {input: {ok: statusCode !== 200}}});
+    const output = {...metadata, statusCode, ok: statusCode === 200};
+    const transport = vi.fn(async () => {
+      expect(await read(id)).toMatchObject({checkpoint: {phase: "httpStarted"}, checkpointRevision: 1});
+      return output;
+    });
+    const processor = createGuardedWorkflowExecutionProcessor({transport, allowedTargets});
+    expect(await processor(job(id))).toEqual({executionId: id, status: "waiting"});
+    const startedAt = (await read(id)).startedAt;
+    expect(await processor(job(id))).toEqual({executionId: id, status: "waiting"});
+    const saved = await read(id), branch = statusCode === 200 ? "yes" : "no";
+    expect(saved).toMatchObject({checkpointRevision: 3, startedAt, checkpoint: {phase: "afterDelay", steps: ["start", "http", "check", branch],
+      decisions: [{nodeId: "check", branch: String(output.ok)}], outputs: [{nodeId: "http", ...output}]}});
+    expect(await processor(job(id))).toMatchObject({status: "QUEUED"});
+    await db.workflowExecution.update({where: {id}, data: {wakeAt: new Date(0)}});
+    const restarted = createGuardedWorkflowExecutionProcessor({transport, allowedTargets});
+    expect(await restarted(job(id))).toMatchObject({status: "completed"});
+    expect(transport).toHaveBeenCalledTimes(1);
+    expect((await read(id)).startedAt).toEqual(startedAt);
+    expect((await db.workflowPublished.findUniqueOrThrow({where: {id: saved.publishedVersionId}})).content).toEqual(content);
+  });
+
+  it("deduplicates concurrent jobs across processor instances before durable admission", async () => {
+    const id = await create(), transport = vi.fn(async () => metadata);
+    const first = createGuardedWorkflowExecutionProcessor({transport, allowedTargets});
+    const second = createGuardedWorkflowExecutionProcessor({transport, allowedTargets});
+    await Promise.all([first(job(id)), second(job(id)), first(job(id))]);
+    await second(job(id));
+    expect(transport).toHaveBeenCalledTimes(1);
+    expect((await read(id)).status).toBe("COMPLETED");
+  });
+
+  it("denies an empty operator policy before creating a pending marker", async () => {
+    const id = await create(), transport = vi.fn(async () => metadata);
+    const processor = createGuardedWorkflowExecutionProcessor({transport, allowedTargets: []});
+    expect(await processor(job(id))).toMatchObject({status: "failed"});
+    expect(await read(id)).toMatchObject({checkpoint: null, checkpointRevision: 0, errorCode: "HTTP_TARGET_NOT_ALLOWED"});
+    expect(transport).not.toHaveBeenCalled();
+  });
+
+  it("ignores user, job and environment gate/policy/transport options in production", async () => {
+    vi.stubEnv("HTTP_EXECUTION_ENABLED", "true");
+    vi.stubEnv("HTTP_EXECUTION_ALLOWED_TARGETS", JSON.stringify(allowedTargets));
+    try {
+      const id = await create();
+      await db.workflowExecution.update({where: {id}, data: {input: {HTTP_EXECUTION_ENABLED: true}}});
+      // The strict queue payload rejects capabilities instead of forwarding them.
+      await expect(processWorkflowExecutionJob({data: {executionId: id, http: {enabled: true}}} as Job)).rejects.toThrow();
+      expect(await processWorkflowExecutionJob(job(id))).toMatchObject({status: "failed"});
+      expect(await read(id)).toMatchObject({checkpointRevision: 0, errorCode: "UNSUPPORTED_NODE"});
+    } finally { vi.unstubAllEnvs(); }
+  });
+
+  it.each([{credentials: "SECRET"}, {proxy: "SECRET"}, {headers: [{key: "Authorization", value: "SECRET"}]}, {body: "SECRET"},
+    {url: "https://api.example.com/health?token=SECRET"}])("rejects raw legacy config before admission %#", async (patch) => {
+    const content = structuredClone(graph);
+    Object.assign(content.nodes[1]!.data.config, patch);
+    const id = await create(content), transport = vi.fn(async () => metadata);
+    const processor = createGuardedWorkflowExecutionProcessor({transport, allowedTargets});
+    expect(await processor(job(id))).toMatchObject({status: "failed"});
+    const row = await read(id);
+    expect(row).toMatchObject({checkpointRevision: 0, checkpoint: null, errorCode: "HTTP_REQUEST_UNSUPPORTED"});
+    expect(row.errorMessage).not.toContain("SECRET");
+    expect(transport).not.toHaveBeenCalled();
+  });
+
+  it("rejects tampered output decisions on restart without resending", async () => {
+    const id = await create(branchGraph()), transport = vi.fn(async () => metadata);
+    const processor = createGuardedWorkflowExecutionProcessor({transport, allowedTargets});
+    await processor(job(id)); await processor(job(id));
+    const row = await read(id);
+    const checkpoint = row.checkpoint as Prisma.JsonObject;
+    await db.workflowExecution.update({where: {id}, data: {wakeAt: new Date(0), checkpoint: {...checkpoint,
+      outputs: [{nodeId: "http", ...metadata, statusCode: 503, ok: false}]} as Prisma.InputJsonObject}});
+    expect(await processor(job(id))).toMatchObject({status: "failed"});
+    expect((await read(id)).errorCode).toBe("INVALID_CHECKPOINT");
+    expect(transport).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects cross-tenant execution identity before any injected transport", async () => {
+    const other = await db.organization.create({data: {name: "Guard tenant"}});
+    const id = await create(), transport = vi.fn(async () => metadata);
+    try {
+      await db.workflowExecution.update({where: {id}, data: {organizationId: other.id}});
+      const processor = createGuardedWorkflowExecutionProcessor({transport, allowedTargets});
+      expect(await processor(job(id))).toMatchObject({status: "failed"});
+      expect((await read(id)).errorCode).toBe("EXECUTION_IDENTITY_MISMATCH");
+      expect(transport).not.toHaveBeenCalled();
+    } finally {
+      await db.workflowExecution.delete({where: {id}});
+      await db.organization.delete({where: {id: other.id}});
+    }
+  });
+
+  it("does not re-enter a failed transport even when jobs are redelivered", async () => {
+    const id = await create(), transport = vi.fn(async () => {throw Error("SECRET_REMOTE_ERROR");});
+    const processor = createGuardedWorkflowExecutionProcessor({transport, allowedTargets});
+    expect(await processor(job(id))).toMatchObject({status: "failed"});
+    await processor(job(id)); await processWorkflowExecutionJob(job(id));
+    expect(transport).toHaveBeenCalledTimes(1);
+    expect(await read(id)).toMatchObject({errorCode: "HTTP_ATTEMPT_FAILED", errorMessage: "HTTP attempt failed."});
+  });
+
+  it.each(["beforeAdmission", "afterAdmission", "afterStubSuccess"])("recovers a graph worker SIGKILL at %s without replay", async (phase) => {
+    const id = await create();
+    const script = `
+      const {db}=await import('@flowforge/db');
+      const {createGuardedWorkflowExecutionProcessor}=await import('./src/processors/workflow-execution.ts');
+      let returned=false;
+      db.$use(async(params,next)=>{
+        if((${JSON.stringify(phase)}==='beforeAdmission' && params.model==='WorkflowExecution' && params.action==='findFirst') ||
+          (${JSON.stringify(phase)}==='afterStubSuccess' && returned && params.action==='executeRaw'))process.kill(process.pid,'SIGKILL');
+        return next(params);
+      });
+      const processJob=createGuardedWorkflowExecutionProcessor({allowedTargets:${JSON.stringify(allowedTargets)},transport:async()=>{
+        if(${JSON.stringify(phase)}==='afterAdmission')process.kill(process.pid,'SIGKILL');
+        returned=true; return ${JSON.stringify(metadata)};
+      }});
+      await processJob({data:{executionId:${JSON.stringify(id)}}});
+    `;
+    const child = spawn(process.execPath, ["--import", "tsx", "--input-type=module", "--eval", script], {
+      cwd: fileURLToPath(new URL("../../worker", import.meta.url)), env: {...process.env, TSX_DISABLE_CACHE: "1"}, stdio: "ignore"});
+    const timer = setTimeout(() => child.kill("SIGTERM"), 10000);
+    const signal = await new Promise<NodeJS.Signals | null>((resolve, reject) => {child.on("error", reject); child.on("exit", (_code, signal) => resolve(signal));});
+    clearTimeout(timer); expect(signal).toBe("SIGKILL");
+    const abandoned = await read(id);
+    expect(abandoned.checkpointRevision).toBe(phase === "beforeAdmission" ? 0 : 1);
+    await db.workflowExecution.update({where: {id}, data: {leaseExpiresAt: new Date(0)}});
+    const transport = vi.fn(async () => metadata), processor = createGuardedWorkflowExecutionProcessor({transport, allowedTargets});
+    await processor(job(id)); await processor(job(id));
+    expect(transport).toHaveBeenCalledTimes(phase === "beforeAdmission" ? 1 : 0);
+    expect(await read(id)).toMatchObject(phase === "beforeAdmission" ? {status: "COMPLETED"} : {status: "FAILED", errorCode: "HTTP_OUTCOME_UNKNOWN"});
+    expect((await read(id)).startedAt).toEqual(abandoned.startedAt);
   });
 });

@@ -17,6 +17,7 @@ export type WorkflowRunErrorCode =
   | "INVALID_GRAPH"
   | "INVALID_CHECKPOINT"
   | "UNSUPPORTED_NODE"
+  | "MISSING_CONDITION_OUTPUT"
   | "MISSING_CONDITION_FIELD"
   | "INVALID_CONDITION_VALUE"
   | "INVALID_EXECUTION_INPUT"
@@ -84,7 +85,18 @@ function invalidGraph(): never {
   throw new WorkflowRunError("INVALID_GRAPH", "Published workflow graph is invalid.");
 }
 
-function validateExecutionGraph(snapshot: unknown): WorkflowDraftContent {
+function validateExecutionGraph(snapshot: unknown, allowHttpIntent: boolean): WorkflowDraftContent {
+  // Inspect the original envelope before the legacy draft parser strips fields.
+  if (allowHttpIntent && snapshot && typeof snapshot === "object" && "nodes" in snapshot && Array.isArray(snapshot.nodes)) {
+    let httpCount = 0;
+    for (const raw of snapshot.nodes) {
+      if (raw?.type !== "httpRequest" && raw?.data?.config?.kind !== "httpRequest") continue;
+      if (!httpExecutionRequestSchema.safeParse(raw?.data?.config).success) {
+        throw new WorkflowRunError("HTTP_REQUEST_UNSUPPORTED", "HTTP request configuration is unsupported.");
+      }
+      if (++httpCount > 5) return invalidGraph();
+    }
+  }
   const parsed = workflowDraftContentSchema.safeParse(snapshot);
   if (!parsed.success || parsed.data.nodes.length === 0) return invalidGraph();
 
@@ -164,11 +176,16 @@ function numericValue(value: string | number): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-function compareCondition(config: Extract<WorkflowNodeConfig, { kind: "condition" }>, input: WorkflowExecutionInput): boolean {
-  if (!Object.hasOwn(input, config.field)) {
+function compareCondition(config: Extract<WorkflowNodeConfig, { kind: "condition" }>, input: WorkflowExecutionInput,
+  outputs: z.infer<typeof outputSchema>[] = []): boolean {
+  const output = config.nodeOutput ? outputs.find((item) => item.nodeId === config.nodeOutput!.nodeId) : undefined;
+  if (config.nodeOutput && !output) {
+    throw new WorkflowRunError("MISSING_CONDITION_OUTPUT", "Condition output is unavailable.");
+  }
+  if (!config.nodeOutput && !Object.hasOwn(input, config.field)) {
     throw new WorkflowRunError("MISSING_CONDITION_FIELD", "Condition input field is missing.");
   }
-  const actual = input[config.field]!;
+  const actual = config.nodeOutput ? output![config.nodeOutput.field] : input[config.field]!;
   const actualText = actual === null ? "null" : String(actual);
   switch (config.operator) {
     case "equals": return actualText === config.value;
@@ -195,7 +212,7 @@ export function planWorkflowHttpAttempt(snapshot: unknown, rawInput: unknown, ra
   return traverseSnapshot(snapshot, rawInput, rawCheckpoint, true);
 }
 function traverseSnapshot(snapshot: unknown, rawInput: unknown, rawCheckpoint: unknown, allowHttpIntent: boolean): WorkflowRunResult {
-  const graph = validateExecutionGraph(snapshot);
+  const graph = validateExecutionGraph(snapshot, allowHttpIntent);
   const parsedInput = workflowExecutionInputSchema.safeParse(rawInput);
   if (!parsedInput.success) {
     throw new WorkflowRunError("INVALID_EXECUTION_INPUT", "Execution input is invalid.");
@@ -215,6 +232,7 @@ function traverseSnapshot(snapshot: unknown, rawInput: unknown, rawCheckpoint: u
     let decisionIndex = 0;
     const seen = new Set<string>();
     let outputIndex = 0;
+    const earlierOutputs: z.infer<typeof outputSchema>[] = [];
     for (const id of checkpoint.steps) {
       if (id !== expected || seen.has(id)) return invalidCheckpoint();
       seen.add(id);
@@ -223,12 +241,16 @@ function traverseSnapshot(snapshot: unknown, rawInput: unknown, rawCheckpoint: u
       if (node.type === "condition") {
         const decision = checkpoint.decisions[decisionIndex++];
         if (decision?.nodeId !== id) return invalidCheckpoint();
-        if ("phase" in checkpoint && decision.branch !== (compareCondition(node.data.config as Extract<WorkflowNodeConfig,{kind:"condition"}>,input) ? "true" : "false")) return invalidCheckpoint();
+        // Legacy progress cannot prove any completed HTTP metadata operand.
+        if (!("phase" in checkpoint) && node.data.config.kind === "condition" && node.data.config.nodeOutput) return invalidCheckpoint();
+        if ("phase" in checkpoint && decision.branch !== (compareCondition(node.data.config as Extract<WorkflowNodeConfig,{kind:"condition"}>,input,earlierOutputs) ? "true" : "false")) return invalidCheckpoint();
         expected = edges.find((edge) => edge.sourceHandle === decision.branch)?.target ?? null;
       } else if (node.type === "manualTrigger" || node.type === "delay") {
         expected = edges[0]?.target ?? null;
       } else if (node.type === "httpRequest" && "outputs" in checkpoint) {
-        if (!strictHttpConfig(id).success || checkpoint.outputs[outputIndex++]?.nodeId !== id) return invalidCheckpoint();
+        const output = checkpoint.outputs[outputIndex++];
+        if (!strictHttpConfig(id).success || output?.nodeId !== id) return invalidCheckpoint();
+        earlierOutputs.push(output);
         expected = edges[0]?.target ?? null;
       } else return invalidCheckpoint();
     }
@@ -285,7 +307,7 @@ function traverseSnapshot(snapshot: unknown, rawInput: unknown, rawCheckpoint: u
       throw new WorkflowRunError("UNSUPPORTED_NODE", "Selected execution path contains an unsupported node.");
     }
 
-    const branch: "true" | "false" = compareCondition(node.data.config as Extract<WorkflowNodeConfig, { kind: "condition" }>, input)
+    const branch: "true" | "false" = compareCondition(node.data.config as Extract<WorkflowNodeConfig, { kind: "condition" }>, input, outputs)
       ? "true"
       : "false";
     decisions.push({ nodeId: node.id, branch });

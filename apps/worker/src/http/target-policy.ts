@@ -137,13 +137,19 @@ export function createHttpTargetPolicy(rawOptions: unknown = {}) {
     if (!/^[a-z\d.-]+$/i.test(host) || host.endsWith(".") || host.split(".").some((label) => !/^[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?$/i.test(label))) return reject("HTTP_POLICY_INVALID");
     return host.toLowerCase();
   });
+  const authorizeRequest = (rawRequest: unknown) => {
+    const request = httpExecutionRequestSchema.safeParse(rawRequest);
+    if (!request.success) return reject("HTTP_REQUEST_UNSUPPORTED");
+    const target = new URL(request.data.url);
+    if (!allowed.has(target.href) || blockedHosts.some((host) => target.hostname === host || target.hostname.endsWith(`.${host}`))) return reject("HTTP_TARGET_NOT_ALLOWED");
+    return request.data;
+  };
   return Object.freeze({
+    authorizeRequest,
     async withConnectionTarget<T>(rawRequest: unknown, createResolver: ResolverFactory,
       connector: (target: HttpConnectionTarget) => Promise<T>, signal?: AbortSignal): Promise<T> {
-      const request = httpExecutionRequestSchema.safeParse(rawRequest);
-      if (!request.success) return reject("HTTP_REQUEST_UNSUPPORTED");
-      const target = new URL(request.data.url);
-      if (!allowed.has(target.href) || blockedHosts.some((host) => target.hostname === host || target.hostname.endsWith(`.${host}`))) return reject("HTTP_TARGET_NOT_ALLOWED");
+      const request = authorizeRequest(rawRequest);
+      const target = new URL(request.url);
       if (signal?.aborted) return reject("HTTP_DNS_ABORTED");
       let resolver: HttpPolicyResolver;
       try { resolver = createResolver(Object.freeze({ timeout: 2000, tries: 1 })); }

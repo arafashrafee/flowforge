@@ -1,21 +1,26 @@
 # HTTP policy and isolated transport (Phases 3B3B/C)
 
 The policy opens no socket. `secure-request.ts` supplies real bounded DNS and
-direct TCP/TLS transport. Neither module is imported by the runner, worker
-bootstrap or a processor.
-The existing runner still rejects selected HTTP nodes.
+direct TCP/TLS transport. The production processor has no HTTP capability and
+rejects selected HTTP nodes. The internal guarded processor factory imports only
+the policy and durable-attempt APIs; it is bound to deterministic stubs in tests.
+The real transport is never bound by a processor or worker bootstrap.
 
 `httpExecutionRequestSchema` is separate from the legacy draft schema. It validates
 GET, a static HTTP(S) DNS-host URL and empty header/body fields; it does not authorize
 network access. Unknown options, URL credentials/query/fragment, IP literals,
 ambiguous authorities and interpolation are rejected. Default ports normalize;
-HTTP:80 requires its own exact operator approval. Existing snapshots are unchanged. Future integration must validate the original
-HTTP config before a legacy Zod object parser can strip unknown options; never
-use a stripped/defaulted config to prove that unsupported fields were absent.
+HTTP:80 requires its own exact operator approval. Existing snapshots are unchanged.
+Guarded planning validates every original HTTP config before legacy parsing can
+strip unknown options, including unselected branches. `authorizeRequest` performs
+pure exact-target authorization again inside durable planning before admission;
+it performs no DNS or transport work.
 
-The operator parses `HTTP_EXECUTION_ALLOWED_TARGETS` with
+A future operator binding may parse `HTTP_EXECUTION_ALLOWED_TARGETS` with
 `httpAllowedTargetsEnvironmentSchema`; missing is empty/disabled, malformed fails.
-Pass these targets and deployment self-host/service CIDR deny lists to
+This phase reads no HTTP policy or enablement environment variables. The guarded
+factory requires an explicit server-owned list, copied through strict parsing.
+Pass approved targets and deployment self-host/service CIDR deny lists to
 `createHttpTargetPolicy`. Tenant data must never select that configuration. Exact
 canonical URL matching has no wildcard, suffix or path-prefix authorization.
 
@@ -78,7 +83,10 @@ ok, duration and byte-count metadata returns; no body, headers, URL or raw error
 Tests mock only DNS/socket boundaries to local HTTP/TLS fixtures, never public
 services; test-only CA/peer substitution is absent from production code.
 
-Durable attempt state, downstream metadata outputs, admission limits, lease
-cancellation wiring and editor/enablement remain Phases 3B3D/E. HTTP remains
-disabled until these gates, deployment egress controls and security review pass.
+Durable admission, lease cancellation and bounded metadata checkpoints reuse
+Phase 3B3D. Guarded graph integration and earlier selected-path metadata condition
+operands are described in [Phase 3B3E-A](../../../../docs/phase-3b3e-a-guarded-http-graph.md).
+The pending marker always precedes transport; uncertain recovery never resends.
+Fleet/tenant quotas, real transport binding, editor/enablement, deployment egress
+controls and enablement security review remain future gates. HTTP stays disabled.
 See [transport boundaries](../../../../docs/phase-3b3c-secure-http-transport.md).

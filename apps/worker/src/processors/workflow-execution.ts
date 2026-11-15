@@ -1,9 +1,10 @@
 import type { Job } from "bullmq";
 import { db } from "@flowforge/db";
 import { workflowExecutionJobPayloadSchema } from "@flowforge/validation";
-import { recoverExpiredHttpAttempts } from "../http/durable-attempt.js";
+import { recoverExpiredHttpAttempts, runDurableHttpAttempt, type DurableHttpTransport } from "../http/durable-attempt.js";
+import { createHttpTargetPolicy } from "../http/target-policy.js";
 import { executionDatabaseTime as databaseTime } from "../execution-time.js";
-import { runWorkflowSnapshot, parseWorkflowCheckpoint, WorkflowRunError, type WorkflowCheckpoint } from "./workflow-graph-runner.js";
+import { planWorkflowHttpAttempt, runWorkflowSnapshot, parseWorkflowCheckpoint, WorkflowRunError, type WorkflowCheckpoint } from "./workflow-graph-runner.js";
 
 export const WORKFLOW_EXECUTION_LEASE_MS = 60_000;
 export const MAX_WORKFLOW_PROCESSING_ATTEMPTS = 5;
@@ -111,17 +112,36 @@ export async function claimWorkflowExecution(
   return { claimed: false, status: current?.status ?? "missing" };
 }
 
-/**
- * Delivery is at-least-once: a lease can expire while a worker is paused, so
- * future handlers with side effects must be idempotent or externally fenced.
- * This foundation slice has no side effects.
- */
-export async function processWorkflowExecutionJob(job: Job): Promise<{
+type ExecutionJobResult = {
   executionId: string;
   status: string;
   steps?: string[];
   decisions?: { nodeId: string; branch: "true" | "false" }[];
-}> {
+};
+type HttpCapability = {
+  transport: DurableHttpTransport;
+  authorizeRequest: ReturnType<typeof createHttpTargetPolicy>["authorizeRequest"];
+};
+
+/** Production gate: no HTTP capability, environment switch or job option. */
+export function processWorkflowExecutionJob(job: Job): Promise<ExecutionJobResult> {
+  return processExecution(job);
+}
+
+/** Internal integration seam. Only trusted server code can supply capabilities.
+ * This phase binds deterministic test stubs only; bootstrap never calls it.
+ * Captures an independently parsed exact policy, never tenant/queue options.
+ */
+export function createGuardedWorkflowExecutionProcessor(options: {
+  transport: DurableHttpTransport;
+  allowedTargets: readonly string[];
+}): (job: Job) => Promise<ExecutionJobResult> {
+  const policy = createHttpTargetPolicy({allowedTargets: options.allowedTargets});
+  const capability = Object.freeze({transport: options.transport, authorizeRequest: policy.authorizeRequest});
+  return (job) => processExecution(job, capability);
+}
+
+async function processExecution(job: Job, http?: HttpCapability): Promise<ExecutionJobResult> {
   const payload = workflowExecutionJobPayloadSchema.parse(job.data);
   const claim = await claimWorkflowExecution(payload.executionId);
   if (!claim.claimed) return { executionId: payload.executionId, status: claim.status };
@@ -145,7 +165,8 @@ export async function processWorkflowExecutionJob(job: Job): Promise<{
       (execution.checkpointRevision === 0 && execution.checkpoint != null)) {
       throw new WorkflowRunError("INVALID_CHECKPOINT", "Execution checkpoint is missing.");
     }
-    result = runWorkflowSnapshot(execution.publishedVersion.content, execution.input, execution.checkpoint);
+    const run = http ? planWorkflowHttpAttempt : runWorkflowSnapshot;
+    result = run(execution.publishedVersion.content, execution.input, execution.checkpoint);
   } catch (error) {
     if (!(error instanceof WorkflowRunError)) throw error;
     const failed = await failClaimedExecution(
@@ -156,6 +177,12 @@ export async function processWorkflowExecutionJob(job: Job): Promise<{
       execution.checkpointRevision,
     );
     return { executionId: payload.executionId, status: failed ? "failed" : "stale" };
+  }
+
+  if (result.http && http) {
+    const outcome = await runDurableHttpAttempt({executionId: payload.executionId, organizationId: execution.organizationId,
+      claimToken: claim.claimToken, checkpointRevision: execution.checkpointRevision}, http.transport, undefined, http.authorizeRequest);
+    return {executionId: payload.executionId, status: outcome.status};
   }
 
   if (result.delay) {
