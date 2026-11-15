@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const h=vi.hoisted(()=>({find:vi.fn(),transaction:vi.fn(),query:vi.fn(),write:vi.fn()}));
 vi.mock("@flowforge/db",async(original)=>({...await original<object>(),db:{workflowExecution:{findFirst:h.find},$transaction:h.transaction,$queryRaw:h.query,$executeRaw:h.write}}));
+vi.mock("../src/http/admission-quota.js",()=>({authorizeHttpQuota:vi.fn(async()=>{}),releaseHttpAdmission:vi.fn(async()=>{}),HttpQuotaDenied:class extends Error {}}));
 import {runDurableHttpAttempt} from "../src/http/durable-attempt.js";
 afterEach(()=>vi.restoreAllMocks());
 const ctx={executionId:crypto.randomUUID(),organizationId:crypto.randomUUID(),claimToken:crypto.randomUUID(),checkpointRevision:0};
@@ -12,11 +13,12 @@ beforeEach(()=>{
   vi.resetAllMocks();
   h.find.mockResolvedValue({...ctx,checkpoint:null,wakeAt:null,workflow:{organizationId:ctx.organizationId},publishedVersion:{workflowId:"workflow",content:graph},workflowId:"workflow",publishedVersionId:"published",input:{}});
   h.query.mockResolvedValue([{remaining:10000}]);h.write.mockResolvedValue(1);
+  h.transaction.mockImplementation(async(callback)=>callback({$queryRaw:async()=>[{checkpoint:marker,checkpointRevision:1}],$executeRaw:h.write}));
 });
 it.each(["beforeCommit","afterCommitAckLoss"])("does not call transport on %s uncertainty",async(stage)=>{
   const transport=vi.fn(async()=>metadata);
   h.transaction.mockImplementation(async(callback)=>{
-    if(stage==="afterCommitAckLoss") await callback({$queryRaw:async()=>[{checkpoint:marker,checkpointRevision:1}]});
+    if(stage==="afterCommitAckLoss") await callback({$queryRaw:async()=>[{checkpoint:marker,checkpointRevision:1}],$executeRaw:h.write});
     expect(transport).not.toHaveBeenCalled();throw Error("SECRET_COMMIT_CONNECTION");
   });
   const result=await runDurableHttpAttempt(ctx,transport);
@@ -27,23 +29,24 @@ it("waits for the admission transaction to confirm commit before a call",async()
   let committed=false;
   const transport=vi.fn(async()=>{expect(committed).toBe(true);return metadata;});
   h.transaction.mockImplementation(async(callback)=>{
-    const result=await callback({$queryRaw:async()=>[{checkpoint:marker,checkpointRevision:1}]});
-    expect(transport).not.toHaveBeenCalled();committed=true;return result;
+    const result=await callback({$queryRaw:async()=>[{checkpoint:marker,checkpointRevision:1}],$executeRaw:h.write});
+    if (!committed) { expect(transport).not.toHaveBeenCalled(); committed=true; }
+    return result;
   });
   expect(await runDurableHttpAttempt(ctx,transport)).toEqual({status:"waiting"});expect(transport).toHaveBeenCalledTimes(1);
 });
 it("never repeats transport after an uncertain result-commit acknowledgement",async()=>{
-  h.transaction.mockResolvedValue([{checkpoint:marker,checkpointRevision:1}]);
+  h.transaction.mockResolvedValueOnce([{checkpoint:marker,checkpointRevision:1}]);
   h.write.mockRejectedValueOnce(Error("SECRET_RESULT_COMMIT_ACK")).mockResolvedValue(0);
   const transport=vi.fn(async()=>metadata);await runDurableHttpAttempt(ctx,transport);expect(transport).toHaveBeenCalledTimes(1);
 });
 it("does not send when ownership verification fails after admission commit",async()=>{
-  h.transaction.mockResolvedValue([{checkpoint:marker,checkpointRevision:1}]);h.query.mockResolvedValue([]);
+  h.transaction.mockResolvedValueOnce([{checkpoint:marker,checkpointRevision:1}]);h.query.mockResolvedValue([]);
   const transport=vi.fn(async()=>metadata);expect(await runDurableHttpAttempt(ctx,transport)).toEqual({status:"stale"});expect(transport).not.toHaveBeenCalled();
 });
 it("rechecks the DB-derived monotonic deadline at callback entry after a process pause",async()=>{
   let clock=0;vi.spyOn(performance,"now").mockImplementation(()=>clock);
-  h.transaction.mockResolvedValue([{checkpoint:marker,checkpointRevision:1}]);
+  h.transaction.mockResolvedValueOnce([{checkpoint:marker,checkpointRevision:1}]);
   h.query.mockImplementation(async()=>{
     queueMicrotask(()=>queueMicrotask(()=>{clock=10001;}));
     return [{remaining:10000}];

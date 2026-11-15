@@ -24,6 +24,7 @@ model Organization {
   workflows   Workflow[]
   executions  WorkflowExecution[]
   invitations OrganizationInvitation[]
+  httpQuotaPolicies HttpQuotaPolicy[]
 }
 
 model User {
@@ -182,10 +183,45 @@ model WorkflowExecution {
   createdAt          DateTime                @default(now())
   updatedAt          DateTime                @updatedAt
 
+  httpAdmissions HttpAdmission[]
+
+  @@unique([id, organizationId])
   @@index([organizationId, createdAt])
   @@index([workflowId, createdAt])
   @@index([publishedVersionId])
   @@index([status, createdAt])
   @@index([status, nextDispatchAt])
   @@index([status, leaseExpiresAt])
+}
+
+/// Operator writes only. No runtime API or environment enablement.
+/// id is "fleet" or organizationId; enforced by a migration CHECK.
+model HttpQuotaPolicy {
+  id               String @id
+  organizationId   String? @unique
+  organization     Organization? @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  enabled          Boolean @default(false)
+  concurrencyLimit Int @default(0)
+  rateLimit        Int @default(0)
+  windowSeconds    Int @default(60)
+}
+
+/// One durable rate charge and concurrency reservation per execution/node.
+/// Release never removes a charge. Runtime has no DELETE or charge UPDATE grant.
+model HttpAdmission {
+  id                 String @id
+  executionId        String
+  organizationId     String
+  execution          WorkflowExecution @relation(fields: [executionId, organizationId], references: [id, organizationId], onDelete: Restrict, onUpdate: Restrict, map: "HttpAdmission_execution_fkey")
+  nodeId             String
+  claimToken         String
+  checkpointRevision Int
+  chargedAt          DateTime @default(dbgenerated("date_trunc('milliseconds'::text, (statement_timestamp() AT TIME ZONE 'UTC'::text))")) @db.Timestamp(3)
+  releasedAt         DateTime? @db.Timestamp(3)
+  releaseReason      String?
+
+  @@unique([executionId, nodeId])
+  @@index([chargedAt])
+  @@index([organizationId, chargedAt])
+  // Active reservation partial indexes are maintained in the SQL migration.
 }
