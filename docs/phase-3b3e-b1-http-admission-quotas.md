@@ -29,12 +29,18 @@ remove charges or their executions as routine cleanup without a separate design.
 
 Admission takes transaction-scoped advisory locks `(746031,0)` then
 `(746032,hashtext(organizationId))`. Hash collisions conservatively serialize extra
-tenants. The policy trigger takes the same locks for operator changes. A policy
-scope cannot change in place. Operators should edit one tenant per transaction;
-for bulk edits acquire fleet lock before any policy-row locks. No quota lock or
-transaction is held during transport.
+tenants. A BEFORE STATEMENT trigger acquires fleet locking before any tuple
+locks for operator INSERT, UPDATE and DELETE (including bulk edits and UPSERT).
+The existing row trigger then acquires tenant locking and enforces immutable
+policy scope. This order is enforced by PostgreSQL, without callers prelocking
+fleet. Neither trigger executes recursive DML. Operators should keep transactions
+short and avoid taking explicit policy-row locks before beginning mutations;
+arbitrary owner-managed locking is outside the DML trigger boundary. No quota
+lock or transaction is held during transport.
 
-Inside one READ COMMITTED transaction, read both policies, count unreleased
+Admission explicitly selects Prisma READ COMMITTED, overriding database/session
+defaults, including REPEATABLE READ. Result, failure and recovery accounting use
+the same explicit isolation. Inside the admission transaction, read both policies, count unreleased
 reservations and charges in `(DB now - windowSeconds, DB now]`, validate the live
 claim/snapshot/revision/previous checkpoint and >=15 seconds remaining lease,
 persist `httpStarted`, then insert its ledger row. A unique/FK/DB failure rolls
@@ -60,9 +66,13 @@ charged and blocks new admissions until capacity is available.
   checks, execution tenant composite key/FK, stable node uniqueness, rate indexes
   and partial indexes for active fleet/tenant reservations.
 - `20261116000200_http_quota_policy_lock`: additive trigger/function to serialize
-  operator policy edits with admissions. No prior migration was edited.
+  operator policy edits with admissions.
+- `20261116000300_http_quota_statement_lock`: forward-only correction adds the
+  fleet BEFORE STATEMENT trigger, retaining migration 002's row trigger. DDL is
+  atomic in an explicit transaction; existing rows and grants are unchanged.
+  No prior migration was edited.
 
-Before applying either migration, identify the database by more than its URL:
+Before applying any migration, identify the database by more than its URL:
 verify a dedicated disposable local container or ephemeral CI service, mapped
 loopback endpoint, database name and connected role. Never infer isolation from a
 `_test` name alone. Do not apply to production, staging, shared or unknown targets.
@@ -113,8 +123,8 @@ applied migration checksum matches its source file. No existing migration change
 Prisma schema comparison shows no B1 drift; the pre-existing invitation uniqueness
 representation remains intentionally managed by its older manual SQL migration.
 
-720 tests pass (473 worker, 247 web), including 54 durable/graph/quota integration
-tests and 6 commit/deadline boundary tests. Coverage includes PostgreSQL concurrent
+731 tests pass (473 worker, 258 web), including 65 durable/graph/quota concurrency
+integration tests and 6 commit/deadline boundary tests. Coverage includes PostgreSQL concurrent
 admission barriers, two real BullMQ workers with duplicate jobs, restart, real
 SIGKILL, fleet/tenant exhaustion and rolling-window boundaries, tenant FK isolation,
 restricted runtime grants, stale tokens/revisions/leases, admission/result commit
@@ -124,3 +134,29 @@ auth checks pass. Post-test accounting has no active reservations and fleet poli
 is disabled. Security/reliability review covered lock ordering, default-deny
 policy, transaction boundaries, immutable charge fields, tenant identity, fenced
 release, legacy Delay behavior, production gate and the B2 network boundary.
+
+## PR #19 corrective concurrency review
+
+Both review failures were reproduced before correction on the same verified
+local disposable PostgreSQL service. Real RR-default connections admitted two
+requests above a limit of one; controlled concurrent operator UPDATEs produced
+SQLSTATE 40P01. No migrations or role/database defaults were changed to induce
+the RR condition: each test connection supplies its own PostgreSQL startup option.
+
+The regression suite routes actual durable-attempt transactions through those
+RR-default connections while preserving implementation-supplied Prisma options.
+It observes transaction isolation, uses fleet-lock barriers and PostgreSQL wait
+state checks, and proves concurrency and rate counts stay bounded after waiting.
+Failure and recovery accounting and commit-before-transport behavior remain
+covered. INSERT, UPDATE, DELETE, bulk edits and UPSERT are exercised while a
+third transaction verifies tuples remain available with FOR UPDATE NOWAIT until
+fleet locking succeeds. Explicit lock-timeout probes confirm both operator
+mutation rollback and admission fail-closed behavior, followed by resumed progress.
+A finite mixed batch of 24 admissions and 8 multi-policy operator transactions
+checks observed durable reservations and completion without deadlock. This is
+bounded progress evidence, not a universal starvation guarantee: long operator
+transactions still serialize fleet admission. Trigger creation briefly locks the
+policy table and belongs in a separately authorized deployment window.
+
+Independent read-only security and migration reviews found no P1/P2 blockers in
+the corrective implementation. Production HTTP stays disabled; B2 is not started.

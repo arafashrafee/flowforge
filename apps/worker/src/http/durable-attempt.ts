@@ -10,6 +10,9 @@ import type { HttpResponseMetadata } from "./secure-request.js";
 
 const contextSchema = z.object({executionId:z.string().uuid(),organizationId:z.string().uuid(),
   claimToken:z.string().uuid(),checkpointRevision:z.number().int().min(0)}).strict();
+// A waiting advisory-lock SELECT must not pin an old quota snapshot. Never
+// inherit a database/session RR default, including result/recovery transactions.
+const httpTransactionOptions = { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted };
 const safeTransportCodes = new Set<string>(HTTP_TARGET_POLICY_ERROR_CODES);
 type Context = z.infer<typeof contextSchema>;
 export type DurableHttpTransport = (request: HttpExecutionRequest, signal: AbortSignal) => Promise<HttpResponseMetadata>;
@@ -37,7 +40,7 @@ export async function recoverExpiredHttpAttempts(executionId: string): Promise<n
         AND a."organizationId"=e."organizationId" AND a."releasedAt" IS NULL
         AND e."status" IN ('FAILED','COMPLETED')`;
     return recovered;
-  });
+  }, httpTransactionOptions);
 }
 
 /** Internal capability. No processor/bootstrap supplies the real transport.
@@ -103,7 +106,7 @@ export async function runDurableHttpAttempt(rawContext: unknown, transport: Dura
           VALUES (${attemptId},${ctx.executionId},${ctx.organizationId},${intent.nodeId},${ctx.claimToken},${rows[0].checkpointRevision})`;
       }
       return rows;
-    });
+    }, httpTransactionOptions);
     if (admitted.length !== 1) return {status:"stale"};
     const marker = admitted[0]!;
     return await performAdmitted({...ctx,workflowId:row.workflowId,publishedVersionId:row.publishedVersionId},marker.checkpoint,marker.checkpointRevision,intent,transport,signal);
@@ -174,7 +177,7 @@ async function performAdmitted(ctx: Context & {workflowId:string;publishedVersio
       WHERE ${fence} AND (("checkpoint"#>>'{attempt,deadlineAt}')::timestamptz AT TIME ZONE 'UTC')>${now}`;
       if (changed === 1) await releaseHttpAdmission(tx, marker.attempt.id, "RESULT");
       return changed;
-    });
+    }, httpTransactionOptions);
     return {status:saved === 1 ? "waiting" : "stale"};
   } catch (error) {
     const errorCode = error instanceof HttpTargetPolicyError && safeTransportCodes.has(error.code) ? error.code : "HTTP_ATTEMPT_FAILED";
@@ -184,7 +187,7 @@ async function performAdmitted(ctx: Context & {workflowId:string;publishedVersio
       "claimToken"=NULL,"leaseExpiresAt"=NULL,"errorCode"=${errorCode},"errorMessage"='HTTP attempt failed.' WHERE ${fence}`;
       if (changed === 1) await releaseHttpAdmission(tx, marker.attempt.id, "FAILURE");
       return changed;
-    });
+    }, httpTransactionOptions);
     return {status:failed === 1 ? "failed" : "stale"};
   } finally {
     clearTimeout(timeout);clearInterval(monitor);removeAbort?.();signal?.removeEventListener("abort",abort);abort();

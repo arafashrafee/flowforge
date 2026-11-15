@@ -34,6 +34,8 @@ it("waits for the admission transaction to confirm commit before a call",async()
     return result;
   });
   expect(await runDurableHttpAttempt(ctx,transport)).toEqual({status:"waiting"});expect(transport).toHaveBeenCalledTimes(1);
+  expect(h.transaction).toHaveBeenCalledTimes(2);
+  for (const call of h.transaction.mock.calls) expect(call[1]).toMatchObject({isolationLevel:"ReadCommitted"});
 });
 it("never repeats transport after an uncertain result-commit acknowledgement",async()=>{
   h.transaction.mockResolvedValueOnce([{checkpoint:marker,checkpointRevision:1}]);
