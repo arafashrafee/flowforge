@@ -35,9 +35,15 @@ export const httpRequestConfigSchema = z.object({
   body: z.string().max(8000),
 });
 
+export const conditionNodeOutputSchema = z.object({
+  nodeId: z.string().min(1).max(128).refine((id) => !["__proto__", "prototype", "constructor"].includes(id)),
+  field: z.enum(["statusCode", "ok", "durationMs", "bytesReceived"]),
+}).strict();
+
 export const conditionConfigSchema = z.object({
   kind: z.literal("condition"),
   field: z.string().trim().min(1).max(120),
+  nodeOutput: conditionNodeOutputSchema.optional(),
   operator: z.enum(conditionOperators),
   value: z.string().trim().max(500),
 });

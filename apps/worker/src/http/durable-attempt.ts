@@ -11,7 +11,7 @@ const contextSchema = z.object({executionId:z.string().uuid(),organizationId:z.s
   claimToken:z.string().uuid(),checkpointRevision:z.number().int().min(0)}).strict();
 const safeTransportCodes = new Set<string>(HTTP_TARGET_POLICY_ERROR_CODES);
 type Context = z.infer<typeof contextSchema>;
-type Transport = (request: HttpExecutionRequest, signal: AbortSignal) => Promise<HttpResponseMetadata>;
+export type DurableHttpTransport = (request: HttpExecutionRequest, signal: AbortSignal) => Promise<HttpResponseMetadata>;
 type Outcome = {status:"waiting"|"failed"|"stale"|"admission_uncertain"};
 const identity = Prisma.sql`EXISTS (SELECT 1 FROM "Workflow" w JOIN "WorkflowPublished" p ON p."workflowId" = w."id"
   WHERE w."id" = "WorkflowExecution"."workflowId" AND w."organizationId" = "WorkflowExecution"."organizationId"
@@ -30,11 +30,12 @@ export async function recoverExpiredHttpAttempts(executionId: string): Promise<n
   `;
 }
 
-/** Internal unbound capability. No processor/bootstrap imports or supplies the
- * real transport. The callback is trusted server code, never tenant/queue data.
+/** Internal capability. No processor/bootstrap supplies the real transport.
+ * The callback is trusted server code, never tenant/queue data.
  * Only this invocation's confirmed admission commit may authorize its one call.
  */
-export async function runDurableHttpAttempt(rawContext: unknown, transport: Transport, signal?: AbortSignal): Promise<Outcome> {
+export async function runDurableHttpAttempt(rawContext: unknown, transport: DurableHttpTransport, signal?: AbortSignal,
+  authorizeRequest?: (request: HttpExecutionRequest) => unknown): Promise<Outcome> {
   const parsed = contextSchema.safeParse(rawContext);
   if (!parsed.success || signal?.aborted) return {status:"stale"};
   const ctx = parsed.data;
@@ -52,8 +53,9 @@ export async function runDurableHttpAttempt(rawContext: unknown, transport: Tran
       // Pending rows cannot admit again, even for the original token.
       if (row.checkpoint && typeof row.checkpoint === "object" && !Array.isArray(row.checkpoint) && row.checkpoint.phase === "httpStarted") return {status:"stale"};
       plan = planWorkflowHttpAttempt(row.publishedVersion.content,row.input,row.checkpoint);
+      if (plan.http) authorizeRequest?.(plan.http.config);
     } catch (error) {
-      if (!(error instanceof WorkflowRunError)) return {status:"admission_uncertain"};
+      if (!(error instanceof WorkflowRunError) && !(error instanceof HttpTargetPolicyError && safeTransportCodes.has(error.code))) return {status:"admission_uncertain"};
       const failed = await db.$executeRaw`UPDATE "WorkflowExecution" SET "status"='FAILED', "finishedAt"=${now}, "updatedAt"=${now},
         "claimToken"=NULL,"leaseExpiresAt"=NULL,"errorCode"=${error.code},"errorMessage"='HTTP attempt could not be admitted.'
         WHERE "id"=${ctx.executionId} AND "organizationId"=${ctx.organizationId} AND "status"='RUNNING' AND "claimToken"=${ctx.claimToken}
@@ -97,7 +99,7 @@ export async function runDurableHttpAttempt(rawContext: unknown, transport: Tran
 }
 
 async function performAdmitted(ctx: Context & {workflowId:string;publishedVersionId:string}, marker: HttpStartedCheckpoint, revision: number,
-  intent: {nodeId:string; nextNodeId:string|null; config:HttpExecutionRequest}, transport:Transport, signal?:AbortSignal):Promise<Outcome> {
+  intent: {nodeId:string; nextNodeId:string|null; config:HttpExecutionRequest}, transport:DurableHttpTransport, signal?:AbortSignal):Promise<Outcome> {
   const fence = Prisma.sql`"id"=${ctx.executionId} AND "organizationId"=${ctx.organizationId} AND "status"='RUNNING'
     AND "claimToken"=${ctx.claimToken} AND "checkpointRevision"=${revision} AND "leaseExpiresAt">${now}
     AND "workflowId"=${ctx.workflowId} AND "publishedVersionId"=${ctx.publishedVersionId}
