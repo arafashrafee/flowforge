@@ -7,6 +7,10 @@ authentication mechanism or IPC contract. The refinements below are proposed,
 not implemented. This document authorizes no deployment, firewall change,
 migration, commit/push, PR merge or Phase 3B3E-C work.
 
+The [architecture decision recommendations](phase-3b3e-b2-architecture-decisions.md)
+provide concrete D1-D4 choices, wire semantics and acceptance cases. They refine
+this spec for review; none has operator approval or Linux enforcement evidence.
+
 ## 1. Deployment contract
 
 Support target: one dedicated Linux VM, systemd-managed non-root services,
@@ -47,7 +51,7 @@ Reviewed against `15cbb26` plus its unchanged runtime base:
 | `processWorkflowExecutionJob` and worker bootstrap | Production supplies no HTTP capability; keep that gate closed |
 | `createGuardedWorkflowExecutionProcessor({transport, allowedTargets})` | Remains internal; test bindings only; no tenant/job/environment enablement |
 | `runDurableHttpAttempt` / `performAdmitted` | Preserve confirmed quota+marker transaction, ownership fences, DB clock, >=15-second lease margin, 10-second deadline, 250ms ownership monitoring and atomic result/release |
-| `DurableHttpTransport(request, signal)` | Proposed required third internal context: confirmed marker `{attemptId, checkpointRevision}` plus local `markDispatchStarted()` callback; existing two-argument test callbacks can ignore it; no claim token, DB credentials or execution input crosses IPC |
+| `DurableHttpTransport(request, signal)` | Proposed required third internal context: confirmed marker `{attemptId, checkpointRevision}`, local `markDispatchStarted()` and `recheckRemaining()` callbacks; D3 adds an ownership/budget query after READY; existing two-argument test callbacks can ignore context; no claim token, DB credentials or execution input crosses IPC |
 | `createSecureHttpTransport(operatorPolicy)` | Preserve direct pin/TLS/parser/budget behavior; add a separate internal composition seam for a bounded broker resolver; expose no workflow-supplied factory/socket/TLS options |
 | `HttpPolicyResolver.resolve4/resolve6/cancel` | Reuse its A/AAAA/ENODATA/cancellation contract; broker adapter replaces system resolution only in the isolated executor |
 | Transport failure handling | Add a narrowly typed internal uncertain-outcome path; current fallback is `HTTP_ATTEMPT_FAILED`, not automatically `HTTP_OUTCOME_UNKNOWN` |
@@ -60,10 +64,10 @@ separate design review before implementation.
 
 | Decision | Current status | Required evidence / approval before implementation |
 | --- | --- | --- |
-| Pinned Linux runtime | No distribution image, architecture, kernel, systemd, iproute2, nftables or Node version matrix selected or approved | Operator selects supported immutable image/package digests, VM platform and update lifecycle; reviewer confirms required namespace/filter/expiry features; separate authorization to provision the disposable guest |
-| Unix-socket peer authentication | SO_PEERCRED is a proposed Linux mechanism; no Node binding/helper, credential-to-service mapping or dependency approved | Select maintained binding or narrowly scoped helper; specify mutual peer UID/GID/process identity checks, socket ownership/mount permissions, restart identity and Desktop test strategy; demonstrate spoofed/stale peers are rejected |
-| IPC uncertain handoff and no replay | Third transport context, dispatch callback, one-use ticket/boot nonce and UNKNOWN mapping are proposals; wire schema/error taxonomy not approved | Review exact dispatch boundary and cancellation races, timeout/error mappings, duplicate-ID capacity, crash/session rotation and release/recovery transitions; approve deterministic cases proving no resend even with uncertain acknowledgements |
-| Independent enforcement for namespace-local paths | Host veth filtering does not observe executor loopback; resilience to loss of the namespace guard is unresolved for that path | Review an independent kernel-enforced local-socket control and its privilege/lifecycle requirements; prove loopback remains blocked under single-guard loss before claiming that failure guarantee; no mechanism is selected or authorized here |
+| Pinned Linux runtime | D1 recommends Debian 13.7 amd64 and exact package versions; crypto image/dependency lock is unsealed and unapproved | Operator accepts lock/platform/update lifecycle; verify signatures/features and separately authorize disposable-guest provisioning |
+| Unix-socket peer authentication | D2 recommends SO_PEERCRED + actual-peer pidfd through a narrow native adapter; not approved or implemented | Accept identity/permission contract; review adapter and demonstrate stable peer binding, lifecycle and FD ownership |
+| IPC uncertain handoff and no replay | D3 specifies proposed v1 messages, ticket expiry, dispatch/UNKNOWN and no-replay semantics; not approved | Accept contract/classifier, test cancellation/commit/duplicate/restart boundaries and preserve quota/checkpoint invariants |
+| Independent enforcement for namespace-local paths | D4 recommends packaged cgroup-BPF denies including loopback, self addresses and local routes; not approved or verified | Accept mechanism and prove effective attachments plus single-guard-loss behavior; no resilience claim before evidence |
 
 The 8-KiB IPC frame cap, <=5-second permit lifetime and one-second refresh interval
 are proposed limits, not observed capabilities or approved production settings.
@@ -78,11 +82,13 @@ bounded read/handshake timeouts, no pipelining or resumption. Authenticate both
 ends through filesystem ownership/mount restrictions and verified peer identity.
 The exact Linux peer-credential binding must be demonstrated in the harness;
 Node socket-path permissions alone are not claimed to implement SO_PEERCRED.
-Choosing a supported peer-credential binding is an explicit phase-0 decision.
+D2 recommends the adapter/peer-pidfd binding; accepting and verifying it remains
+an explicit phase-0 gate. Its effective process identity cannot rely on PID text.
 
 One connection handles one attempt. PREPARE returns a fresh executor boot nonce
 and one-use ticket; it performs no DNS or outbound I/O. Following confirmed DB
-admission, obtain the ticket **before** the DB ownership/remaining-budget query.
+admission and the current initial ownership check, obtain the ticket **before**
+an additional fenced DB ownership/budget query through `recheckRemaining()`.
 EXECUTE carries protocol version, nonce/ticket, marker attempt ID/revision, policy
 hash, strict GET target config and remaining budget. Executor independently
 checks policy, consumes the ticket before I/O and rejects repeated EXECUTE frames.
@@ -191,8 +197,8 @@ Expiry, supervisor loss or drift stops admission and cancels attempts; restart
 recreates empty sets, invalidates readiness/tickets and requires fresh probes.
 
 For traffic traversing the veth, loss of either guard must leave the other
-effective. Host filtering does not cover namespace-local loopback: independent
-local-path protection is a pending phase-0 decision, not an implemented guarantee.
+effective. Host filtering does not cover namespace-local loopback/self routes:
+D4 recommends a cgroup-BPF local-path barrier, not an implemented guarantee.
 The <=5-second expiry bound applies only to traffic covered by the surviving
 expiring guard; it cannot be asserted for a path left unguarded. Full privileged
 removal of all enforcement is outside the threat model. Attestation is sampled
@@ -238,7 +244,7 @@ remain a separately authorized deployment gate.
 
 | Phase | Proposed files / scope | Exit criterion |
 | --- | --- | --- |
-| 0: contract review | This spec; link from existing assessment | Resolve peer-identity binding and local-path enforcement gap; approve exact image/version matrix, IPC uncertainty semantics and harness provisioning scope; no runtime changes |
+| 0: contract review | This spec, D1-D4 recommendations and assessment links | Accept recommended peer identity/local-path mechanisms and IPC semantics; seal runtime crypto lock; separately approve harness provisioning scope; no runtime changes |
 | 1: Linux harness | `infra/egress/lab/README.md`, image lock and VM harness scripts | Offline disposable VM lifecycle proven; all fixture listeners demonstrably reachable through control path; no host/shared resource edits |
 | 2: inert executor + IPC | `apps/worker/src/http/executor/{protocol,client,server}.ts`, matching tests; operator service templates under `infra/egress/linux/` | Bounded authenticated stub exchange, one-use tickets, budget expiry, duplicate/restart/disconnect rejection; no real transport or production binding |
 | 3: deny-all foundation | Operator namespace/policy/attestation templates and lab tests under `infra/egress/` | Both guards, privilege restrictions, expiry/drift/restart and denied-class probes pass; trusted worker service access works; executor has zero IP permissions |
@@ -254,8 +260,8 @@ Tradeoffs: dedicated Linux removes Docker bridge/NAT ambiguity but adds VM and
 privileged operator-service maintenance. Brokered DNS avoids executor private-IP
 exceptions but adds an authenticated parser/service. Exact IP permits sacrifice
 CDN availability and still share IPs across hosts. IPC preserves service separation
-but expands cancellation/deadline/UNKNOWN testing. Host-root trust, unresolved
-single-guard loopback coverage and attestation latency remain explicit risks.
+but expands cancellation/deadline/UNKNOWN testing. Host-root trust, unverified
+single-guard local-path coverage and attestation latency remain explicit risks.
 Kubernetes/CNI is an alternative only
 with an existing operated platform and equivalent host/loopback coverage; an
 internal Compose bridge alone does not satisfy this contract.

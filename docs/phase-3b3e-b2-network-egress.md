@@ -8,6 +8,11 @@ database, deployment or host firewall configuration is changed.
 The follow-up [split executor architecture specification](phase-3b3e-b2-split-executor-spec.md)
 defines the proposed Linux deployment, interface refinements and implementation
 acceptance gates. It adds no enforcement or production enablement.
+The later [D1-D4 recommendations](phase-3b3e-b2-architecture-decisions.md) specify
+a candidate runtime, authenticated IPC and an independent local-path barrier.
+They refine the earlier direct-DNS exception into a separate Unix-socket DNS
+broker; no executor IP-DNS permission is recommended. Operator approvals and
+Linux evidence remain pending.
 
 ## Verified baseline and actual topology
 
