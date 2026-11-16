@@ -87,6 +87,7 @@ Durable admission, lease cancellation and bounded metadata checkpoints reuse
 Phase 3B3D. Guarded graph integration and earlier selected-path metadata condition
 operands are described in [Phase 3B3E-A](../../../../docs/phase-3b3e-a-guarded-http-graph.md).
 The pending marker always precedes transport; uncertain recovery never resends.
-Fleet/tenant quotas, real transport binding, editor/enablement, deployment egress
-controls and enablement security review remain future gates. HTTP stays disabled.
+Fleet/tenant quota accounting is implemented in [Phase 3B3E-B1](../../../../docs/phase-3b3e-b1-http-admission-quotas.md).
+Real transport binding, editor/enablement, deployment egress controls and enablement
+security review remain future gates. HTTP stays disabled.
 See [transport boundaries](../../../../docs/phase-3b3c-secure-http-transport.md).

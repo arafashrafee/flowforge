@@ -1,12 +1,14 @@
 import "./integration/bootstrap";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Job, Queue } from "bullmq";
 import type { Prisma } from "@flowforge/db";
-import { testDatabaseUrl } from "./integration/database";
+import { PrismaClient } from "@flowforge/db";
+import { testDatabaseOwnerUrl, testDatabaseUrl } from "./integration/database";
 process.env.DATABASE_URL = testDatabaseUrl();
 const {db} = await import("@flowforge/db");
+const owner = new PrismaClient({datasources:{db:{url:testDatabaseOwnerUrl()}}});
 const {claimWorkflowExecution,processWorkflowExecutionJob,createGuardedWorkflowExecutionProcessor,completeClaimedExecution,suspendClaimedExecution,failClaimedExecution} = await import("../../worker/src/processors/workflow-execution.js");
 const {runDurableHttpAttempt,recoverExpiredHttpAttempts} = await import("../../worker/src/http/durable-attempt.js");
 const {dispatchDueWorkflowExecutions} = await import("../../worker/src/execution-reconciler.js");
@@ -37,8 +39,16 @@ beforeAll(async()=>{
   publishedVersionId=(await db.workflowPublished.create({data:{workflowId,publishedBy:userId,version:1,content:graph}})).id;
   versions.push(publishedVersionId);
 });
-afterEach(async()=>{vi.restoreAllMocks();await db.workflowExecution.deleteMany({where:{id:{in:ids}}});});
+beforeEach(async()=>{
+  for (const id of ["fleet", organizationId]) await owner.httpQuotaPolicy.upsert({where:{id},
+    create:{id,organizationId:id === "fleet" ? null : id,enabled:true,concurrencyLimit:100,rateLimit:10000,windowSeconds:1},
+    update:{enabled:true,concurrencyLimit:100,rateLimit:10000,windowSeconds:1}});
+});
+afterEach(async()=>{vi.restoreAllMocks();await owner.httpAdmission.deleteMany({where:{executionId:{in:ids}}});await db.workflowExecution.deleteMany({where:{id:{in:ids}}});});
 afterAll(async()=>{
+  await owner.httpQuotaPolicy.deleteMany({where:{id:organizationId}});
+  await owner.httpQuotaPolicy.update({where:{id:"fleet"},data:{enabled:false}});
+  await owner.$disconnect();
   await db.workflowPublished.deleteMany({where:{id:{in:versions}}});await db.workflow.deleteMany({where:{id:workflowId}});
   await db.user.deleteMany({where:{id:userId}});await db.organization.deleteMany({where:{id:organizationId}});
 });
@@ -140,6 +150,7 @@ describe("durable HTTP admission with stub transport only",()=>{
     const exited=await new Promise<{code:number|null;signal:NodeJS.Signals|null}>((resolve,reject)=>{child.on("error",reject);child.on("exit",(code,signal)=>resolve({code,signal}));});
     clearTimeout(timer);expect(exited.signal).toBe("SIGKILL");
     const saved=await read(id);expect(saved.checkpointRevision).toBe(phase==="beforeAdmission"?0:1);
+    expect(await db.httpAdmission.count({where:{executionId:id,releasedAt:null}})).toBe(phase==="beforeAdmission"?0:1);
     expect(output.join("")).toBe(phase==="beforeAdmission"?"":`${phase}\n`);
     await db.workflowExecution.update({where:{id},data:{leaseExpiresAt:new Date(0)}});
     const transport=vi.fn(async()=>metadata);
@@ -151,6 +162,8 @@ describe("durable HTTP admission with stub transport only",()=>{
     }
     expect(transport).toHaveBeenCalledTimes(phase==="beforeAdmission"?1:0);
     expect((await read(id)).startedAt).toEqual(saved.startedAt);
+    expect(await db.httpAdmission.count({where:{executionId:id,releasedAt:null}})).toBe(0);
+    expect(await db.httpAdmission.count({where:{executionId:id}})).toBe(1);
   });
   it("fails an expired pending marker before any new claim or transport call",async()=>{
     const id=await create(),ctx=await context(id),transport=vi.fn(async()=>{
@@ -363,4 +376,240 @@ describe("guarded HTTP graph processor (injected stubs only)", () => {
     expect(await read(id)).toMatchObject(phase === "beforeAdmission" ? {status: "COMPLETED"} : {status: "FAILED", errorCode: "HTTP_OUTCOME_UNKNOWN"});
     expect((await read(id)).startedAt).toEqual(abandoned.startedAt);
   });
+});
+
+describe("HTTP admission quotas (PostgreSQL, no outbound transport)", () => {
+  const policy = (id:string, data:{enabled?:boolean;concurrencyLimit?:number;rateLimit?:number;windowSeconds?:number}) =>
+    owner.httpQuotaPolicy.update({where:{id},data});
+  const ledger = (executionId:string) => db.httpAdmission.findMany({where:{executionId}});
+
+  it("fails closed for disabled or missing operator policies without a charge",async()=>{
+    for (const scope of ["fleet",organizationId]) {
+      await policy(scope,{enabled:false});
+      const id=await create(), transport=vi.fn(async()=>metadata);
+      expect(await runDurableHttpAttempt(await context(id),transport)).toMatchObject({status:"failed"});
+      expect((await read(id)).errorCode).toBe("HTTP_QUOTA_DISABLED");
+      expect(await ledger(id)).toHaveLength(0); expect(transport).not.toHaveBeenCalled();
+      await policy(scope,{enabled:true});
+    }
+    await owner.httpQuotaPolicy.delete({where:{id:organizationId}});
+    const id=await create(),transport=vi.fn(async()=>metadata);
+    await runDurableHttpAttempt(await context(id),transport);
+    expect((await read(id)).errorCode).toBe("HTTP_QUOTA_DISABLED");expect(transport).not.toHaveBeenCalled();
+  });
+
+  it("restricts operator writes and immutable rate charges at the database role boundary",async()=>{
+    await expect(db.httpQuotaPolicy.update({where:{id:"fleet"},data:{enabled:false}})).rejects.toThrow();
+    const id=await create();await runDurableHttpAttempt(await context(id),async()=>metadata);
+    const [charge]=await ledger(id);
+    await expect(db.httpAdmission.delete({where:{id:charge!.id}})).rejects.toThrow();
+    await expect(db.httpAdmission.update({where:{id:charge!.id},data:{chargedAt:new Date(0)}})).rejects.toThrow();
+    await expect(owner.httpQuotaPolicy.update({where:{id:"fleet"},data:{concurrencyLimit:101}})).rejects.toThrow();
+    await expect(owner.httpQuotaPolicy.update({where:{id:"fleet"},data:{windowSeconds:0}})).rejects.toThrow();
+  });
+
+  it.each(["fleet","tenant"])("bounds concurrent workers under the %s limit",async(scope)=>{
+    await policy(scope === "fleet" ? "fleet" : organizationId,{concurrencyLimit:2});
+    const executionIds=await Promise.all(Array.from({length:8},()=>create()));
+    const contexts=await Promise.all(executionIds.map(context));
+    let release!:()=>void;
+    const gate=new Promise<void>(resolve=>{release=resolve;});
+    let denied=0;
+    const transport=vi.fn(async()=>{await gate;return metadata;});
+    const runs=contexts.map(ctx=>runDurableHttpAttempt(ctx,transport).then(result=>{if(result.status==="failed")denied++;return result;}));
+    try {
+      await vi.waitFor(()=>{expect(transport).toHaveBeenCalledTimes(2);expect(denied).toBe(6);});
+      expect(await db.httpAdmission.count({where:{executionId:{in:executionIds},releasedAt:null}})).toBe(2);
+    } finally {release();await Promise.all(runs);}
+    expect(await db.httpAdmission.count({where:{executionId:{in:executionIds},releasedAt:null}})).toBe(0);
+    expect(await db.httpAdmission.count({where:{executionId:{in:executionIds}}})).toBe(2);
+  });
+
+  it.each(["fleet","tenant"])("retains %s rate charges after release and honors the DB window boundary",async(scope)=>{
+    await policy(scope === "fleet" ? "fleet" : organizationId,{rateLimit:1,windowSeconds:60});
+    const first=await create();await runDurableHttpAttempt(await context(first),async()=>metadata);
+    const [charge]=await ledger(first);expect(charge).toMatchObject({releaseReason:"RESULT"});
+    const blocked=await create(),transport=vi.fn(async()=>metadata);
+    await runDurableHttpAttempt(await context(blocked),transport);
+    expect((await read(blocked)).errorCode).toBe("HTTP_QUOTA_EXHAUSTED");expect(transport).not.toHaveBeenCalled();
+    // DB-controlled timestamps: no wall-clock mocking or sleep around a window edge.
+    await owner.$executeRaw`UPDATE "HttpAdmission" SET "chargedAt"=(statement_timestamp() AT TIME ZONE 'UTC') - INTERVAL '60 seconds' WHERE "id"=${charge!.id}`;
+    const next=await create();expect(await runDurableHttpAttempt(await context(next),transport)).toMatchObject({status:"waiting"});
+    expect(transport).toHaveBeenCalledTimes(1);expect(await ledger(first)).toHaveLength(1);
+  });
+
+  it("releases exactly once after expired-lease recovery, preserving the charge and rejecting stale claims",async()=>{
+    const id=await create(),ctx=await context(id);
+    await runDurableHttpAttempt(ctx,async()=>{
+      await db.workflowExecution.update({where:{id},data:{leaseExpiresAt:new Date(0)}});return metadata;
+    });
+    const [pending]=await ledger(id);expect(pending!.releasedAt).toBeNull();
+    expect(await recoverExpiredHttpAttempts(id)).toBe(1);
+    const [released]=await ledger(id);expect(released!.releaseReason).toBe("RECOVERY");
+    expect(await recoverExpiredHttpAttempts(id)).toBe(0);
+    expect(await ledger(id)).toEqual([released]);
+    const transport=vi.fn(async()=>metadata);await runDurableHttpAttempt(ctx,transport);
+    expect(transport).not.toHaveBeenCalled();expect(await ledger(id)).toHaveLength(1);
+  });
+
+  it("holds capacity while a live owner is pending, including after the HTTP deadline",async()=>{
+    const id=await create(),ctx=await context(id);
+    await runDurableHttpAttempt(ctx,async()=>{
+      // Lose the revision fence but retain the lease: no unsafe capacity release.
+      await db.workflowExecution.update({where:{id},data:{checkpointRevision:{increment:1}}});return metadata;
+    });
+    expect(await recoverExpiredHttpAttempts(id)).toBe(0);
+    expect((await ledger(id))[0]!.releasedAt).toBeNull();
+    await db.workflowExecution.update({where:{id},data:{leaseExpiresAt:new Date(0)}});
+    await recoverExpiredHttpAttempts(id);expect((await ledger(id))[0]!.releaseReason).toBe("RECOVERY");
+  });
+
+  it("rolls back marker and reservation if accounting INSERT is unavailable",async()=>{
+    const id=await create(),ctx=await context(id),transport=vi.fn(async()=>metadata);
+    let enabled=true;
+    db.$use(async(params,next)=>{
+      if(enabled && params.action==="executeRaw" && JSON.stringify(params.args).includes('INSERT INTO') && JSON.stringify(params.args).includes('HttpAdmission'))
+        throw Error("SECRET_ACCOUNTING_UNAVAILABLE");
+      return next(params);
+    });
+    try {
+      expect(await runDurableHttpAttempt(ctx,transport)).toMatchObject({status:"admission_uncertain"});
+      expect(await read(id)).toMatchObject({checkpoint:null,checkpointRevision:0});
+      expect(await ledger(id)).toHaveLength(0);expect(transport).not.toHaveBeenCalled();
+    } finally {enabled=false;}
+  });
+
+  it("does not send or recharge after a real admission commit acknowledgement is lost",async()=>{
+    const id=await create(),ctx=await context(id),transport=vi.fn(async()=>metadata);
+    const original=db.$transaction.bind(db);
+    let admission=true;
+    vi.spyOn(db,"$transaction").mockImplementationOnce((async(callback: (tx:Prisma.TransactionClient)=>Promise<unknown>)=>{
+      const value=await original(callback);
+      if(admission){admission=false;throw Error("SECRET_COMMIT_ACK_LOSS");}
+      return value;
+    }) as unknown as typeof db.$transaction);
+    expect(await runDurableHttpAttempt(ctx,transport)).toMatchObject({status:"admission_uncertain"});
+    expect(await read(id)).toMatchObject({checkpointRevision:1,checkpoint:{phase:"httpStarted"}});
+    expect(await ledger(id)).toHaveLength(1);expect(transport).not.toHaveBeenCalled();
+    await runDurableHttpAttempt(ctx,transport);expect(transport).not.toHaveBeenCalled();
+    await db.workflowExecution.update({where:{id},data:{leaseExpiresAt:new Date(0)}});
+    await recoverExpiredHttpAttempts(id);expect((await ledger(id))[0]!.releaseReason).toBe("RECOVERY");
+  });
+
+  it("fails closed when the quota store is unavailable",async()=>{
+    const id=await create(),ctx=await context(id),transport=vi.fn(async()=>metadata);
+    let enabled=true;
+    db.$use(async(params,next)=>{
+      if(enabled && params.action==="queryRaw" && JSON.stringify(params.args).includes('HttpQuotaPolicy'))throw Error("SECRET_QUOTA_STORE_DOWN");
+      return next(params);
+    });
+    try {
+      expect(await runDurableHttpAttempt(ctx,transport)).toMatchObject({status:"admission_uncertain"});
+      expect(await ledger(id)).toHaveLength(0);expect(transport).not.toHaveBeenCalled();
+    } finally {enabled=false;}
+  });
+
+  it("preserves old records and all baseline migration checksums",async()=>{
+    const migrations=await owner.$queryRaw<{migration_name:string;checksum:string}[]>`SELECT migration_name,checksum FROM "_prisma_migrations" WHERE finished_at IS NOT NULL`;
+    expect(migrations).toHaveLength(17);
+    const {readFile}=await import("node:fs/promises"),{createHash}=await import("node:crypto");
+    for(const migration of migrations){
+      const content=await readFile(new URL(`../../../packages/db/prisma/migrations/${migration.migration_name}/migration.sql`,import.meta.url));
+      expect(createHash("sha256").update(content).digest("hex")).toBe(migration.checksum);
+    }
+    // Fresh CI has no sentinel; local upgrade verification creates one before B1.
+    const sentinel=await db.organization.findUnique({where:{id:"b1-migration-sentinel"}});
+    if(sentinel)expect(sentinel.name).toBe("Existing B1 baseline record");
+  });
+  it("enforces fleet limits across tenants while keeping tenant rate charges separate",async()=>{
+    const org=await db.organization.create({data:{name:"B1 second tenant"}});
+    const user=await db.user.create({data:{organizationId:org.id,email:`b1-${crypto.randomUUID()}@integration.flowforge.test`}});
+    const workflow=await db.workflow.create({data:{organizationId:org.id,name:"Other tenant"}});
+    const published=await db.workflowPublished.create({data:{workflowId:workflow.id,publishedBy:user.id,version:1,content:graph}});
+    await owner.httpQuotaPolicy.create({data:{id:org.id,organizationId:org.id,enabled:true,concurrencyLimit:1,rateLimit:1,windowSeconds:60}});
+    const others:string[]=[];
+    const createOther=async()=>{
+      const execution=await db.workflowExecution.create({data:{organizationId:org.id,workflowId:workflow.id,publishedVersionId:published.id,triggeredById:user.id}});
+      others.push(execution.id);const claim=await claimWorkflowExecution(execution.id);if(!claim.claimed)throw Error("fixture claim failed");
+      return {executionId:execution.id,organizationId:org.id,claimToken:claim.claimToken,checkpointRevision:0};
+    };
+    let release!:()=>void;const gate=new Promise<void>(resolve=>{release=resolve;});
+    const id=await create(),ctx=await context(id),transport=vi.fn(async()=>{await gate;return metadata;});
+    await policy("fleet",{concurrencyLimit:1});
+    const running=runDurableHttpAttempt(ctx,transport);
+    try{
+      await vi.waitFor(()=>expect(transport).toHaveBeenCalledTimes(1));
+      const other=await createOther(),blocked=vi.fn(async()=>metadata);
+      expect(await runDurableHttpAttempt(other,blocked)).toMatchObject({status:"failed"});
+      expect((await read(other.executionId)).errorCode).toBe("HTTP_QUOTA_EXHAUSTED");expect(blocked).not.toHaveBeenCalled();
+      release();await running;
+      const next=await createOther();expect(await runDurableHttpAttempt(next,blocked)).toMatchObject({status:"waiting"});
+      expect(blocked).toHaveBeenCalledTimes(1);
+      const exhausted=await createOther();await runDurableHttpAttempt(exhausted,blocked);expect(blocked).toHaveBeenCalledTimes(1);
+      const own=await create();expect(await runDurableHttpAttempt(await context(own),async()=>metadata)).toMatchObject({status:"waiting"});
+      // Composite FK rejects a charge whose tenant differs from its execution.
+      await expect(owner.httpAdmission.create({data:{id:crypto.randomUUID(),executionId:id,organizationId:org.id,nodeId:"fake",claimToken:crypto.randomUUID(),checkpointRevision:1}})).rejects.toThrow();
+    }finally{
+      release();await running;
+      await owner.httpAdmission.deleteMany({where:{executionId:{in:others}}});
+      await db.workflowExecution.deleteMany({where:{id:{in:others}}});await owner.httpQuotaPolicy.delete({where:{id:org.id}});
+      await db.workflowPublished.delete({where:{id:published.id}});await db.workflow.delete({where:{id:workflow.id}});
+      await db.user.delete({where:{id:user.id}});await db.organization.delete({where:{id:org.id}});
+    }
+  });
+
+  it("rolls back terminalization if reservation release is unavailable",async()=>{
+    const id=await create(),ctx=await context(id),transport=vi.fn(async()=>metadata);
+    let enabled=true;
+    db.$use(async(params,next)=>{
+      if(enabled && params.action==="executeRaw" && JSON.stringify(params.args).includes(JSON.stringify('UPDATE "HttpAdmission" SET').slice(1,-1)))throw Error("SECRET_RELEASE_FAILURE");
+      return next(params);
+    });
+    try{
+      expect(await runDurableHttpAttempt(ctx,transport)).toMatchObject({status:"admission_uncertain"});
+      expect(await read(id)).toMatchObject({status:"RUNNING",checkpointRevision:1,checkpoint:{phase:"httpStarted"}});
+      expect((await ledger(id))[0]!.releasedAt).toBeNull();expect(transport).toHaveBeenCalledTimes(1);
+    }finally{enabled=false;}
+    await db.workflowExecution.update({where:{id},data:{leaseExpiresAt:new Date(0)}});
+    await recoverExpiredHttpAttempts(id);expect((await ledger(id))[0]!.releaseReason).toBe("RECOVERY");
+  });
+
+  it("keeps result and release committed after result acknowledgement loss without repeating transport",async()=>{
+    const id=await create(),ctx=await context(id);
+    const original=db.$transaction.bind(db);
+    const transport=vi.fn(async()=>{
+      vi.spyOn(db,"$transaction").mockImplementationOnce((async(callback:(tx:Prisma.TransactionClient)=>Promise<unknown>)=>{
+        await original(callback);throw Error("SECRET_RESULT_ACK_LOSS");
+      }) as unknown as typeof db.$transaction);
+      return metadata;
+    });
+    await runDurableHttpAttempt(ctx,transport);
+    expect(await read(id)).toMatchObject({status:"QUEUED",checkpointRevision:2,checkpoint:{phase:"afterHttp"}});
+    expect((await ledger(id))[0]!.releaseReason).toBe("RESULT");
+    await runDurableHttpAttempt(ctx,transport);expect(transport).toHaveBeenCalledTimes(1);
+  });
+
+  it("deduplicates actual BullMQ deliveries across two workers and a restarted processor",async()=>{
+    const {Queue:RealQueue,QueueEvents,Worker}=await import("bullmq");
+    const {Redis}=await import("ioredis");
+    const connection=new Redis(process.env.REDIS_URL!,{maxRetriesPerRequest:null});
+    const name=`b1-admission-${crypto.randomUUID()}`;
+    const queue=new RealQueue(name,{connection}),events=new QueueEvents(name,{connection});
+    const id=await create(),transport=vi.fn(async()=>metadata);
+    const capability={transport,allowedTargets:["https://api.example.com/health"]};
+    const workers=[new Worker(name,createGuardedWorkflowExecutionProcessor(capability),{connection}),
+      new Worker(name,createGuardedWorkflowExecutionProcessor(capability),{connection})];
+    try{
+      await events.waitUntilReady();await Promise.all(workers.map(worker=>worker.waitUntilReady()));
+      const deliveries=await Promise.all(Array.from({length:6},()=>queue.add("execution",{executionId:id},{attempts:3})));
+      await Promise.all(deliveries.map(delivery=>delivery.waitUntilFinished(events,10000)));
+      await createGuardedWorkflowExecutionProcessor(capability)(job(id));
+      expect(transport).toHaveBeenCalledTimes(1);
+      expect(await ledger(id)).toHaveLength(1);expect((await ledger(id))[0]!.releaseReason).toBe("RESULT");
+      for(const delivery of deliveries)await delivery.remove();
+    }finally{
+      await Promise.all(workers.map(worker=>worker.close()));await events.close();await queue.close();await connection.quit();
+    }
+  });
+
 });

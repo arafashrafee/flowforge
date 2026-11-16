@@ -1,3 +1,4 @@
+import { authorizeHttpQuota, releaseHttpAdmission, HttpQuotaDenied } from "./admission-quota.js";
 import { db, Prisma } from "@flowforge/db";
 import { z } from "@flowforge/validation";
 import { executionDatabaseTime as now } from "../execution-time.js";
@@ -9,6 +10,9 @@ import type { HttpResponseMetadata } from "./secure-request.js";
 
 const contextSchema = z.object({executionId:z.string().uuid(),organizationId:z.string().uuid(),
   claimToken:z.string().uuid(),checkpointRevision:z.number().int().min(0)}).strict();
+// A waiting advisory-lock SELECT must not pin an old quota snapshot. Never
+// inherit a database/session RR default, including result/recovery transactions.
+const httpTransactionOptions = { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted };
 const safeTransportCodes = new Set<string>(HTTP_TARGET_POLICY_ERROR_CODES);
 type Context = z.infer<typeof contextSchema>;
 export type DurableHttpTransport = (request: HttpExecutionRequest, signal: AbortSignal) => Promise<HttpResponseMetadata>;
@@ -21,13 +25,22 @@ const identity = Prisma.sql`EXISTS (SELECT 1 FROM "Workflow" w JOIN "WorkflowPub
  * A purported pending marker is never interpreted as permission to send again.
  */
 export async function recoverExpiredHttpAttempts(executionId: string): Promise<number> {
-  return db.$executeRaw`
+  return db.$transaction(async (tx) => {
+    const recovered = await tx.$executeRaw`
     UPDATE "WorkflowExecution" SET "status" = 'FAILED', "finishedAt" = ${now}, "updatedAt" = ${now},
       "claimToken" = NULL, "leaseExpiresAt" = NULL,
       "errorCode" = 'HTTP_OUTCOME_UNKNOWN', "errorMessage" = 'HTTP attempt outcome is unknown.'
     WHERE "id" = ${executionId} AND "checkpoint"->>'phase' = 'httpStarted'
       AND ("status" = 'QUEUED' OR ("status" = 'RUNNING' AND ("leaseExpiresAt" IS NULL OR "leaseExpiresAt" <= ${now})))
   `;
+    // Also repair an already terminal row if a previous recovery acknowledgement
+    // was lost. Never release a live pending marker merely because its deadline passed.
+    await tx.$executeRaw`UPDATE "HttpAdmission" a SET "releasedAt"=${now}, "releaseReason"='RECOVERY'
+      FROM "WorkflowExecution" e WHERE e."id"=${executionId} AND a."executionId"=e."id"
+        AND a."organizationId"=e."organizationId" AND a."releasedAt" IS NULL
+        AND e."status" IN ('FAILED','COMPLETED')`;
+    return recovered;
+  }, httpTransactionOptions);
 }
 
 /** Internal capability. No processor/bootstrap supplies the real transport.
@@ -72,6 +85,7 @@ export async function runDurableHttpAttempt(rawContext: unknown, transport: Dura
     // No DNS, socket or transport call is inside this transaction. Await the
     // transaction itself, not merely its UPDATE: uncertain commit means no send.
     const admitted = await db.$transaction(async (tx) => {
+      await authorizeHttpQuota(tx, ctx.organizationId);
       const rows = await tx.$queryRaw<{checkpoint:HttpStartedCheckpoint; checkpointRevision:number}[]>`
       UPDATE "WorkflowExecution" SET "checkpoint"=${JSON.stringify(base)}::jsonb || jsonb_build_object('attempt',jsonb_build_object(
         'id',${attemptId}::text,'nodeId',${intent.nodeId}::text,'claimToken',${ctx.claimToken}::text,
@@ -86,13 +100,27 @@ export async function runDurableHttpAttempt(rawContext: unknown, transport: Dura
         AND "leaseExpiresAt">=${now}+INTERVAL '15 seconds' AND ${identity}
       RETURNING "checkpoint","checkpointRevision"
     `;
-      if (rows[0]) parseWorkflowCheckpoint(rows[0].checkpoint); // rollback oversized/corrupt envelopes
+      if (rows[0]) {
+        parseWorkflowCheckpoint(rows[0].checkpoint); // rollback oversized/corrupt envelopes
+        await tx.$executeRaw`INSERT INTO "HttpAdmission" ("id","executionId","organizationId","nodeId","claimToken","checkpointRevision")
+          VALUES (${attemptId},${ctx.executionId},${ctx.organizationId},${intent.nodeId},${ctx.claimToken},${rows[0].checkpointRevision})`;
+      }
       return rows;
-    });
+    }, httpTransactionOptions);
     if (admitted.length !== 1) return {status:"stale"};
     const marker = admitted[0]!;
     return await performAdmitted({...ctx,workflowId:row.workflowId,publishedVersionId:row.publishedVersionId},marker.checkpoint,marker.checkpointRevision,intent,transport,signal);
-  } catch {
+  } catch (error) {
+    if (error instanceof HttpQuotaDenied) {
+      try {
+        const failed = await db.$executeRaw`UPDATE "WorkflowExecution" SET "status"='FAILED', "finishedAt"=${now}, "updatedAt"=${now},
+          "claimToken"=NULL, "leaseExpiresAt"=NULL, "errorCode"=${error.code}, "errorMessage"='HTTP admission denied.'
+          WHERE "id"=${ctx.executionId} AND "organizationId"=${ctx.organizationId} AND "status"='RUNNING'
+            AND "claimToken"=${ctx.claimToken} AND "checkpointRevision"=${ctx.checkpointRevision}
+            AND "leaseExpiresAt">${now} AND "checkpoint"->>'phase' IS DISTINCT FROM 'httpStarted'`;
+        return {status:failed === 1 ? "failed" : "stale"};
+      } catch { return {status:"admission_uncertain"}; }
+    }
     // Includes lost admission/result commit acknowledgements. Never repeat I/O.
     return {status:"admission_uncertain"};
   }
@@ -103,7 +131,10 @@ async function performAdmitted(ctx: Context & {workflowId:string;publishedVersio
   const fence = Prisma.sql`"id"=${ctx.executionId} AND "organizationId"=${ctx.organizationId} AND "status"='RUNNING'
     AND "claimToken"=${ctx.claimToken} AND "checkpointRevision"=${revision} AND "leaseExpiresAt">${now}
     AND "workflowId"=${ctx.workflowId} AND "publishedVersionId"=${ctx.publishedVersionId}
-    AND "checkpoint"=${JSON.stringify(marker)}::jsonb AND ${identity}`;
+    AND "checkpoint"=${JSON.stringify(marker)}::jsonb AND ${identity}
+    AND EXISTS (SELECT 1 FROM "HttpAdmission" a WHERE a."id"=${marker.attempt.id}
+      AND a."executionId"=${ctx.executionId} AND a."organizationId"=${ctx.organizationId}
+      AND a."claimToken"=${ctx.claimToken} AND a."checkpointRevision"=${revision} AND a."releasedAt" IS NULL)`;
   const ownership = () => db.$queryRaw<{remaining:number}[]>`SELECT
     floor(EXTRACT(EPOCH FROM ((("checkpoint"#>>'{attempt,deadlineAt}')::timestamptz AT TIME ZONE 'UTC')-${now}))*1000)::int AS remaining
     FROM "WorkflowExecution" WHERE ${fence} AND "leaseExpiresAt">=${now}+INTERVAL '15 seconds'`;
@@ -139,16 +170,24 @@ async function performAdmitted(ctx: Context & {workflowId:string;publishedVersio
     const checkpoint:VersionedWorkflowCheckpoint={version:2,phase:"afterHttp",steps:[...marker.steps,intent.nodeId],
       decisions:marker.decisions,nextNodeId:intent.nextNodeId,outputs:[...marker.outputs,{nodeId:intent.nodeId,...metadata.data}]};
     parseWorkflowCheckpoint(checkpoint);
-    const saved = await db.$executeRaw`UPDATE "WorkflowExecution" SET "status"='QUEUED',"checkpoint"=${JSON.stringify(checkpoint)}::jsonb,
+    const saved = await db.$transaction(async (tx) => {
+      const changed = await tx.$executeRaw`UPDATE "WorkflowExecution" SET "status"='QUEUED',"checkpoint"=${JSON.stringify(checkpoint)}::jsonb,
       "checkpointRevision"="checkpointRevision"+1,"wakeAt"=${now},"nextDispatchAt"=${now},"updatedAt"=${now},
       "dispatchAttempts"=0,"processingAttempts"=0,"claimToken"=NULL,"leaseExpiresAt"=NULL,"errorCode"=NULL,"errorMessage"=NULL
       WHERE ${fence} AND (("checkpoint"#>>'{attempt,deadlineAt}')::timestamptz AT TIME ZONE 'UTC')>${now}`;
+      if (changed === 1) await releaseHttpAdmission(tx, marker.attempt.id, "RESULT");
+      return changed;
+    }, httpTransactionOptions);
     return {status:saved === 1 ? "waiting" : "stale"};
   } catch (error) {
     const errorCode = error instanceof HttpTargetPolicyError && safeTransportCodes.has(error.code) ? error.code : "HTTP_ATTEMPT_FAILED";
     // Static outcome only; the callback may throw URLs, headers or credentials.
-    const failed = await db.$executeRaw`UPDATE "WorkflowExecution" SET "status"='FAILED',"finishedAt"=${now},"updatedAt"=${now},
+    const failed = await db.$transaction(async (tx) => {
+      const changed = await tx.$executeRaw`UPDATE "WorkflowExecution" SET "status"='FAILED',"finishedAt"=${now},"updatedAt"=${now},
       "claimToken"=NULL,"leaseExpiresAt"=NULL,"errorCode"=${errorCode},"errorMessage"='HTTP attempt failed.' WHERE ${fence}`;
+      if (changed === 1) await releaseHttpAdmission(tx, marker.attempt.id, "FAILURE");
+      return changed;
+    }, httpTransactionOptions);
     return {status:failed === 1 ? "failed" : "stale"};
   } finally {
     clearTimeout(timeout);clearInterval(monitor);removeAbort?.();signal?.removeEventListener("abort",abort);abort();

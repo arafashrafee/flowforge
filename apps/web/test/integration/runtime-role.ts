@@ -48,7 +48,15 @@ export async function ensureTestRuntimeRole(): Promise<void> {
       SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'
     `;
     for (const { tablename } of tables) {
-      await owner.$executeRawUnsafe(`GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.${identifier(tablename)} TO ${role}`);
+      if (tablename === "HttpQuotaPolicy") {
+        await owner.$executeRawUnsafe(`REVOKE ALL ON TABLE public."HttpQuotaPolicy" FROM ${role}`);
+        await owner.$executeRawUnsafe(`GRANT SELECT ON TABLE public."HttpQuotaPolicy" TO ${role}`);
+      } else if (tablename === "HttpAdmission") {
+        await owner.$executeRawUnsafe(`REVOKE ALL ON TABLE public."HttpAdmission" FROM ${role}`);
+        await owner.$executeRawUnsafe(`GRANT SELECT, INSERT, UPDATE ("releasedAt", "releaseReason") ON TABLE public."HttpAdmission" TO ${role}`);
+      } else {
+        await owner.$executeRawUnsafe(`GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.${identifier(tablename)} TO ${role}`);
+      }
     }
     await owner.$executeRawUnsafe(`GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO ${role}`);
     const connected = await runtime.$queryRaw<{ name: string; role: string }[]>`
