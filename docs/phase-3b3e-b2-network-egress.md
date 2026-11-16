@@ -5,6 +5,10 @@ remains disabled. This document records the stop required by acceptance item 19,
 not an isolation attestation or an enablement switch. No runtime, quota, Compose,
 database, deployment or host firewall configuration is changed.
 
+The follow-up [split executor architecture specification](phase-3b3e-b2-split-executor-spec.md)
+defines the proposed Linux deployment, interface refinements and implementation
+acceptance gates. It adds no enforcement or production enablement.
+
 ## Verified baseline and actual topology
 
 On 2026-11-16 remote master and this initially clean, isolated worktree were both
