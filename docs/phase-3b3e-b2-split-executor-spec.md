@@ -10,6 +10,12 @@ migration, commit/push, PR merge or Phase 3B3E-C work.
 The [architecture decision recommendations](phase-3b3e-b2-architecture-decisions.md)
 provide concrete D1-D4 choices, wire semantics and acceptance cases. They refine
 this spec for review; none has operator approval or Linux enforcement evidence.
+The [runtime verification/harness record](phase-3b3e-b2-runtime-verification-harness.md)
+preserves the historical artifact-chain blocker and defines staged controls and
+Linux-only acceptance evidence. The [OS input milestone](evidence/phase-3b3e-b2/README.md)
+now verifies the 101-package closure; the [assembly plan](phase-3b3e-b2-runtime-assembly-plan.md)
+keeps base runtime PARTIAL and boot/isolation BLOCKED. D1-D4 approvals remain
+pending. No harness has been started.
 
 ## 1. Deployment contract
 

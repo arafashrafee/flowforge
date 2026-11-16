@@ -7,6 +7,13 @@ the [split-executor spec](phase-3b3e-b2-split-executor-spec.md) and preserves th
 runtime change, probe, VM/harness start, migration or deployment accompanies it.
 Research date: 2026-11-16; runtime/interfaces rechecked at `bb7b09b`.
 
+The later [runtime verification record and harness plan](phase-3b3e-b2-runtime-verification-harness.md)
+preserves the initial metadata-only attempt. The [OS input milestone](evidence/phase-3b3e-b2/README.md)
+now authenticates 101 packages and 256 dependency groups; base runtime is PARTIAL
+and boot/isolation BLOCKED. The [assembly plan](phase-3b3e-b2-runtime-assembly-plan.md)
+adds explicit pending execution approvals. The harness record also refines staged
+reachability controls and separates IPv6 socket denial from packet-filter tests.
+
 ## D1. Recommend Debian 13 amd64 with an immutable runtime lock
 
 Recommend Debian 13.7 amd64 on a dedicated VM, unified cgroup v2 and the full
@@ -220,7 +227,8 @@ are not substitutes. Failure to demonstrate BPF coverage blocks this deployment.
 2. Create only guest-local control, service, DNS and TLS fixture namespaces and
    synthetic routes. Each negative listener must first receive a successful
    control connection. Loopback/self listeners share the executor namespace but
-   run outside its restricted cgroup; an unrestricted control proves reachability.
+   run outside its restricted cgroup. That alone does not bypass namespace nft;
+   use the later plan's staged same-path controls with recorded guard restoration.
 3. Before accepting service readiness, prove both permitted IPC and direct IP
    deny-all under the real UID/cgroup/namespace. Inspect attached BPF IDs, effective
    nft state, local routes, identities and descriptor provenance. Missing BPF,

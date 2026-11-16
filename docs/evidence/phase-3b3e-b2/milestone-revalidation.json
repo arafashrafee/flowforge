@@ -1,0 +1,21 @@
+{
+  "date": "2026-11-16",
+  "independent_review": {
+    "blocking_findings": 0,
+    "full_iso_size_sha512": true,
+    "optional_verifier_identity_recorded": true,
+    "package_size_sha256": 101,
+    "package_stanzas_and_relationships": 101,
+    "runtime_or_operator_approval": false,
+    "signed_metadata_to_indices": true,
+    "witness_correspondences": 256
+  },
+  "lock_sha256": "c0899bc0ec90ab0f5eeeb5b9104f564435f0dc134306cea86b908f25ddb2e9ac",
+  "method": "Rehashed retained evidence manifests and every cached package; revalidated authenticated-index graph and exact lock witnesses using retained resolver; no downloads or package execution.",
+  "operator_approval": false,
+  "retained_evidence_files_checked": 845,
+  "runtime_verified": false,
+  "verified_dependency_witnesses": 256,
+  "verified_package_bytes": 148020164,
+  "verified_package_count": 101
+}

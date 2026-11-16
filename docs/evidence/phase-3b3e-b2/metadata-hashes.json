@@ -1,0 +1,57 @@
+[
+  {
+    "bytes": 1400,
+    "file": "InRelease.verified.status",
+    "sha256": "29a654e93143f2d793fb23bfad6157b61aa28a202824fe54b28392bffc286b6e"
+  },
+  {
+    "bytes": 8127,
+    "file": "README.md",
+    "sha256": "cfe49bb468244f6d758451e4a17d42f86957b4592a4e753231e6c4fcce310bbf"
+  },
+  {
+    "bytes": 494,
+    "file": "SHA512SUMS",
+    "sha256": "5ecd51efd8ec5e1e33a2775af2fbefc106b8bf011441e3fe3fbe27be30ba7482"
+  },
+  {
+    "bytes": 833,
+    "file": "SHA512SUMS.sign",
+    "sha256": "a0b29fe1ee5048366117b20b3efd14f6e6a2154e3ff61a41b2b0c2f7be83a2b1"
+  },
+  {
+    "bytes": 400,
+    "file": "cd-checksums.status",
+    "sha256": "66b79a82ce7fe7865d052d986fada8bc8b7ad678a773bbb626250bbaea1afe8b"
+  },
+  {
+    "bytes": 140421,
+    "file": "main.InRelease",
+    "sha256": "0584fba32e13e0ab8285fb16c27adea1ec03a73669c18702821094fd6ca86675"
+  },
+  {
+    "bytes": 864,
+    "file": "milestone-revalidation.json",
+    "sha256": "dd6a06dae9a060b19dc3b0727ba3f81ddbede77373d3b9a0232d94709410dfbc"
+  },
+  {
+    "bytes": 226473,
+    "file": "runtime-os-input.lock.json",
+    "sha256": "c0899bc0ec90ab0f5eeeb5b9104f564435f0dc134306cea86b908f25ddb2e9ac"
+  },
+  {
+    "bytes": 996,
+    "file": "security-InRelease.verified.status",
+    "sha256": "87b895797a6bfc10391eb334f9e8fc4cf272707bcf011fc199eb78820da1e716"
+  },
+  {
+    "bytes": 43409,
+    "file": "security.InRelease",
+    "sha256": "787ce8d47494fb7cc048bfb42bf46fa8672f3fb9dede9b02e4120a128bfcb732"
+  },
+  {
+    "bytes": 280,
+    "file": "static-proof.json",
+    "sha256": "cbb397a3fa03e3d6da10756bc0ea0212bd9ac1e14d816bf7d94411c5f420c08b"
+  }
+]

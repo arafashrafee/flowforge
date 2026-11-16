@@ -13,6 +13,11 @@ a candidate runtime, authenticated IPC and an independent local-path barrier.
 They refine the earlier direct-DNS exception into a separate Unix-socket DNS
 broker; no executor IP-DNS permission is recommended. Operator approvals and
 Linux evidence remain pending.
+The [runtime verification and offline harness record](phase-3b3e-b2-runtime-verification-harness.md)
+preserves the initial artifact blocker. The later [authenticated OS input milestone](evidence/phase-3b3e-b2/README.md)
+verifies the ISO and 101-package closure; base runtime remains PARTIAL and boot/
+isolation BLOCKED. See the [guest assembly plan](phase-3b3e-b2-runtime-assembly-plan.md).
+No later network probes, package execution or VM startup accompanied this milestone.
 
 ## Verified baseline and actual topology
 
