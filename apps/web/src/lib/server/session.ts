@@ -1,5 +1,6 @@
 import { cache } from "react";
 import { redirect } from "next/navigation";
+import { connection } from "next/server";
 
 import { auth } from "@/auth";
 import { findUserById, type SessionUser } from "@/lib/server/auth-service";
@@ -19,6 +20,8 @@ import { findUserById, type SessionUser } from "@/lib/server/auth-service";
  */
 
 async function readSessionUser(): Promise<SessionUser | null> {
+  // Keep Auth.js CSRF randomness out of Next runtime prerender/prefetch.
+  await connection();
   const session = await auth();
   const id = session?.user?.id;
   if (!id) return null;
@@ -29,13 +32,13 @@ async function readSessionUser(): Promise<SessionUser | null> {
 export const getCurrentUser = cache(readSessionUser);
 
 /**
- * Gate for authenticated surfaces: throws a redirect to /login when there is
+ * Gate for authenticated surfaces: redirects to workspace recovery when there is
  * no live session. `redirect()` returns `never`, so after this call TS knows
  * `user` is non-null.
  */
 export async function requireUser(): Promise<SessionUser> {
   const user = await getCurrentUser();
-  if (!user) redirect("/login");
+  if (!user) redirect("/workspace-unavailable");
   return user;
 }
 
