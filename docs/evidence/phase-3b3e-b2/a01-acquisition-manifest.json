@@ -1,0 +1,1325 @@
+{
+  "authorization": {
+    "a1_boot": false,
+    "artifact_acquisition": false,
+    "d1_d4_approved": false,
+    "installation_or_execution": false,
+    "official_documentation_research": true
+  },
+  "baseline_commit": "c7e287ba74048cbdd264a87d62ca0780ca119f36",
+  "candidate_route_selection": null,
+  "debian_tool_candidates": [
+    {
+      "acquisition_approved": false,
+      "architecture": "amd64",
+      "archive_primary_fingerprints": [
+        "B8B80B5B623EAB6AD8775C45B7C5D7D6350947F8",
+        "04B54C3CDCA79751B16BC6B5225629DF75B188BD",
+        "41587F7DB8C774BCCF131416762F67A0B2C39DE4"
+      ],
+      "artifact_url": "https://deb.debian.org/debian/pool/main/q/qemu/qemu-system-x86_10.0.13+ds-0+deb13u1_amd64.deb",
+      "authenticated_index_url": "https://deb.debian.org/debian/dists/trixie/main/binary-amd64/by-hash/SHA256/7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "availability": "Listed in retained signed-index chain; live artifact availability not probed.",
+      "binary_cached_verified": false,
+      "candidate_version": "1:10.0.13+ds-0+deb13u1",
+      "depends": "libaio1t64 (>= 0.3.93), libbpf1 (>= 1:0.0.8), libc6 (>= 2.38), libcapstone5 (>= 5), libfdt1 (>= 1.7.2), libfuse3-4 (>= 3.17.2), libglib2.0-0t64 (>= 2.78.0), libgmp10 (>= 2:6.3.0+dfsg), libgnutls30t64 (>= 3.8.6), libhogweed6t64, libibverbs1 (>= 1.1.6), libjpeg62-turbo (>= 1.3.1), libnettle8t64 (>= 3.9~), libnuma1 (>= 2.0.15), libpixman-1-0 (>= 0.19.6), libpmem1 (>= 1.4), libpng16-16t64 (>= 1.6.46), librdmacm1t64 (>= 1.0.15), libsasl2-2 (>= 2.1.28+dfsg1), libseccomp2 (>= 2.1.0), libslirp0 (>= 4.7.0), libudev1 (>= 183), liburing2 (>= 2.3), libvdeplug2t64 (>= 4.0.1), libzstd1 (>= 1.5.5), zlib1g (>= 1:1.2.0), qemu-system-common (= 1:10.0.13+ds-0+deb13u1), qemu-system-data (>> 1:10.0.13+ds~), seabios (>> 1.16.3-1~), ipxe-qemu",
+      "execution_boundary": "linux-runner-alternative",
+      "expected_bytes": 10278596,
+      "expected_hash_basis": "RETAINED_AUTHENTICATED_PACKAGE_INDEX",
+      "expected_sha256": "5e841d0723a657fd8bc2e9e1a085d24f47fcb3e4a0f94762e6c38b429f22fbb1",
+      "index_sha256": "7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "index_stanza_sha256": "72fb9f983d0c47ce38fa343d3500e500e0fd9873cfbbd5c278b254e1a8664bb8",
+      "name": "qemu-system-x86",
+      "pre_depends": "",
+      "purpose": "linux-runner-alternative",
+      "recommends": "qemu-utils, ovmf, qemu-system-gui (= 1:10.0.13+ds-0+deb13u1), qemu-system-modules-spice (= 1:10.0.13+ds-0+deb13u1), qemu-system-modules-opengl (= 1:10.0.13+ds-0+deb13u1), qemu-block-extra (= 1:10.0.13+ds-0+deb13u1)",
+      "release_input_sha256": "0584fba32e13e0ab8285fb16c27adea1ec03a73669c18702821094fd6ca86675",
+      "repository": "main",
+      "role_dependency_closure_complete": false,
+      "status": "AUTHENTICATED_METADATA_ONLY_BINARY_NOT_ACQUIRED",
+      "verification_procedure": "debian-index-and-package"
+    },
+    {
+      "acquisition_approved": false,
+      "architecture": "amd64",
+      "archive_primary_fingerprints": [
+        "B8B80B5B623EAB6AD8775C45B7C5D7D6350947F8",
+        "04B54C3CDCA79751B16BC6B5225629DF75B188BD",
+        "41587F7DB8C774BCCF131416762F67A0B2C39DE4"
+      ],
+      "artifact_url": "https://deb.debian.org/debian/pool/main/q/qemu/qemu-system-common_10.0.13+ds-0+deb13u1_amd64.deb",
+      "authenticated_index_url": "https://deb.debian.org/debian/dists/trixie/main/binary-amd64/by-hash/SHA256/7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "availability": "Listed in retained signed-index chain; live artifact availability not probed.",
+      "binary_cached_verified": false,
+      "candidate_version": "1:10.0.13+ds-0+deb13u1",
+      "depends": "libasound2t64 (>= 1.0.16), libbrlapi0.8 (>= 6.7), libc6 (>= 2.38), libcacard0 (>= 2.2), libcap-ng0 (>= 0.7.9), libglib2.0-0t64 (>= 2.78.0), libgmp10 (>= 2:6.3.0+dfsg), libgnutls30t64 (>= 3.8.2), libhogweed6t64, libncursesw6 (>= 6), libnettle8t64 (>= 3.9~), libnuma1 (>= 2.0.11), libpixman-1-0 (>= 0.19.6), libtinfo6 (>= 6), liburing2 (>= 2.3), libusb-1.0-0 (>= 2:1.0.23~), libusbredirparser1t64 (>= 0.8.0)",
+      "execution_boundary": "linux-runner-alternative",
+      "expected_bytes": 1000628,
+      "expected_hash_basis": "RETAINED_AUTHENTICATED_PACKAGE_INDEX",
+      "expected_sha256": "3a99dc23c42c66bb7e96dc1f2ba12b1797d154a472fbdb1cfcd822d9fb69e85b",
+      "index_sha256": "7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "index_stanza_sha256": "a9c4caf923378f05af7cf03054a8f3be42cd8aa373d13584d7f94f685481c80b",
+      "name": "qemu-system-common",
+      "pre_depends": "",
+      "purpose": "linux-runner-alternative",
+      "recommends": "",
+      "release_input_sha256": "0584fba32e13e0ab8285fb16c27adea1ec03a73669c18702821094fd6ca86675",
+      "repository": "main",
+      "role_dependency_closure_complete": false,
+      "status": "AUTHENTICATED_METADATA_ONLY_BINARY_NOT_ACQUIRED",
+      "verification_procedure": "debian-index-and-package"
+    },
+    {
+      "acquisition_approved": false,
+      "architecture": "all",
+      "archive_primary_fingerprints": [
+        "B8B80B5B623EAB6AD8775C45B7C5D7D6350947F8",
+        "04B54C3CDCA79751B16BC6B5225629DF75B188BD",
+        "41587F7DB8C774BCCF131416762F67A0B2C39DE4"
+      ],
+      "artifact_url": "https://deb.debian.org/debian/pool/main/q/qemu/qemu-system-data_10.0.13+ds-0+deb13u1_all.deb",
+      "authenticated_index_url": "https://deb.debian.org/debian/dists/trixie/main/binary-amd64/by-hash/SHA256/7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "availability": "Listed in retained signed-index chain; live artifact availability not probed.",
+      "binary_cached_verified": false,
+      "candidate_version": "1:10.0.13+ds-0+deb13u1",
+      "depends": "",
+      "execution_boundary": "linux-runner-alternative",
+      "expected_bytes": 2144176,
+      "expected_hash_basis": "RETAINED_AUTHENTICATED_PACKAGE_INDEX",
+      "expected_sha256": "a0e03c526cc09d4c2ab20aa19a8c12e916cdc49a170acb16a6563c28f70eafd3",
+      "index_sha256": "7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "index_stanza_sha256": "0e54f4b4c264e743b4fad0d72898d45b15121241f1bd7fc7ddec3bcad324412f",
+      "name": "qemu-system-data",
+      "pre_depends": "",
+      "purpose": "linux-runner-alternative",
+      "recommends": "",
+      "release_input_sha256": "0584fba32e13e0ab8285fb16c27adea1ec03a73669c18702821094fd6ca86675",
+      "repository": "main",
+      "role_dependency_closure_complete": false,
+      "status": "AUTHENTICATED_METADATA_ONLY_BINARY_NOT_ACQUIRED",
+      "verification_procedure": "debian-index-and-package"
+    },
+    {
+      "acquisition_approved": false,
+      "architecture": "amd64",
+      "archive_primary_fingerprints": [
+        "B8B80B5B623EAB6AD8775C45B7C5D7D6350947F8",
+        "04B54C3CDCA79751B16BC6B5225629DF75B188BD",
+        "41587F7DB8C774BCCF131416762F67A0B2C39DE4"
+      ],
+      "artifact_url": "https://deb.debian.org/debian/pool/main/q/qemu/qemu-utils_10.0.13+ds-0+deb13u1_amd64.deb",
+      "authenticated_index_url": "https://deb.debian.org/debian/dists/trixie/main/binary-amd64/by-hash/SHA256/7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "availability": "Listed in retained signed-index chain; live artifact availability not probed.",
+      "binary_cached_verified": false,
+      "candidate_version": "1:10.0.13+ds-0+deb13u1",
+      "depends": "libaio1t64 (>= 0.3.93), libc6 (>= 2.38), libfuse3-4 (>= 3.17.2), libglib2.0-0t64 (>= 2.78.0), libgmp10 (>= 2:6.3.0+dfsg), libgnutls30t64 (>= 3.8.2), libhogweed6t64, libnettle8t64 (>= 3.9~), libnuma1 (>= 2.0.11), libselinux1 (>= 3.1~), liburing2 (>= 2.3), libzstd1 (>= 1.5.5), zlib1g (>= 1:1.1.4)",
+      "execution_boundary": "linux-runner-alternative",
+      "expected_bytes": 2024216,
+      "expected_hash_basis": "RETAINED_AUTHENTICATED_PACKAGE_INDEX",
+      "expected_sha256": "6d31339b1630153fe7c5f8a51426b8fa6ce35731aeb015a84f2d333c4e4dca30",
+      "index_sha256": "7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "index_stanza_sha256": "ef0f1da2104a331296d5c7eddf8b904a4e33a47b914507068aff82cddc9e37d5",
+      "name": "qemu-utils",
+      "pre_depends": "",
+      "purpose": "Optional image utility; do not acquire solely for raw-file allocation.",
+      "recommends": "qemu-block-extra (= 1:10.0.13+ds-0+deb13u1)",
+      "release_input_sha256": "0584fba32e13e0ab8285fb16c27adea1ec03a73669c18702821094fd6ca86675",
+      "repository": "main",
+      "role_dependency_closure_complete": false,
+      "status": "AUTHENTICATED_METADATA_ONLY_BINARY_NOT_ACQUIRED",
+      "verification_procedure": "debian-index-and-package"
+    },
+    {
+      "acquisition_approved": false,
+      "architecture": "all",
+      "archive_primary_fingerprints": [
+        "B8B80B5B623EAB6AD8775C45B7C5D7D6350947F8",
+        "04B54C3CDCA79751B16BC6B5225629DF75B188BD",
+        "41587F7DB8C774BCCF131416762F67A0B2C39DE4"
+      ],
+      "artifact_url": "https://deb.debian.org/debian/pool/main/s/seabios/seabios_1.16.3-2_all.deb",
+      "authenticated_index_url": "https://deb.debian.org/debian/dists/trixie/main/binary-amd64/by-hash/SHA256/7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "availability": "Listed in retained signed-index chain; live artifact availability not probed.",
+      "binary_cached_verified": false,
+      "candidate_version": "1.16.3-2",
+      "depends": "",
+      "execution_boundary": "firmware-data",
+      "expected_bytes": 163272,
+      "expected_hash_basis": "RETAINED_AUTHENTICATED_PACKAGE_INDEX",
+      "expected_sha256": "2b590534250b940f43222eeab9a8f57f337a9d9a73fc412a43ab8cd07a7e56f6",
+      "index_sha256": "7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "index_stanza_sha256": "be70c4c65c28fc1f00055988382fa1d58182105affca1719aef2fb2a1a7b518d",
+      "name": "seabios",
+      "pre_depends": "",
+      "purpose": "Explicit legacy firmware candidate; never flash the host.",
+      "recommends": "",
+      "release_input_sha256": "0584fba32e13e0ab8285fb16c27adea1ec03a73669c18702821094fd6ca86675",
+      "repository": "main",
+      "role_dependency_closure_complete": false,
+      "status": "AUTHENTICATED_METADATA_ONLY_BINARY_NOT_ACQUIRED",
+      "verification_procedure": "debian-index-and-package"
+    },
+    {
+      "acquisition_approved": false,
+      "architecture": "all",
+      "archive_primary_fingerprints": [
+        "B8B80B5B623EAB6AD8775C45B7C5D7D6350947F8",
+        "04B54C3CDCA79751B16BC6B5225629DF75B188BD",
+        "41587F7DB8C774BCCF131416762F67A0B2C39DE4"
+      ],
+      "artifact_url": "https://deb.debian.org/debian/pool/main/e/edk2/ovmf_2025.02-8+deb13u1_all.deb",
+      "authenticated_index_url": "https://deb.debian.org/debian/dists/trixie/main/binary-amd64/by-hash/SHA256/7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "availability": "Listed in retained signed-index chain; live artifact availability not probed.",
+      "binary_cached_verified": false,
+      "candidate_version": "2025.02-8+deb13u1",
+      "depends": "",
+      "execution_boundary": "firmware-data",
+      "expected_bytes": 5779964,
+      "expected_hash_basis": "RETAINED_AUTHENTICATED_PACKAGE_INDEX",
+      "expected_sha256": "78e0d54df11fc77406cb7a0bc9a39e5bca6d1cbe06556b91d9a73491c52decdf",
+      "index_sha256": "7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "index_stanza_sha256": "89b663499826440abcb057a1fa8770e5a5140a8543228f680bc75eaef157f5ff",
+      "name": "ovmf",
+      "pre_depends": "",
+      "purpose": "Conditional UEFI alternative, not selected or automatically required.",
+      "recommends": "",
+      "release_input_sha256": "0584fba32e13e0ab8285fb16c27adea1ec03a73669c18702821094fd6ca86675",
+      "repository": "main",
+      "role_dependency_closure_complete": false,
+      "status": "AUTHENTICATED_METADATA_ONLY_BINARY_NOT_ACQUIRED",
+      "verification_procedure": "debian-index-and-package"
+    },
+    {
+      "acquisition_approved": false,
+      "architecture": "all",
+      "archive_primary_fingerprints": [
+        "B8B80B5B623EAB6AD8775C45B7C5D7D6350947F8",
+        "04B54C3CDCA79751B16BC6B5225629DF75B188BD",
+        "41587F7DB8C774BCCF131416762F67A0B2C39DE4"
+      ],
+      "artifact_url": "https://deb.debian.org/debian/pool/main/m/mmdebstrap/mmdebstrap_1.5.7-1+deb13u1_all.deb",
+      "authenticated_index_url": "https://deb.debian.org/debian/dists/trixie/main/binary-amd64/by-hash/SHA256/7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "availability": "Listed in retained signed-index chain; live artifact availability not probed.",
+      "binary_cached_verified": false,
+      "candidate_version": "1.5.7-1+deb13u1",
+      "depends": "apt (>= 2.3.14), python3 (>= 3.10), perl:any",
+      "execution_boundary": "guest-privileged-builder",
+      "expected_bytes": 134004,
+      "expected_hash_basis": "RETAINED_AUTHENTICATED_PACKAGE_INDEX",
+      "expected_sha256": "df731ee92b0ad40f9618b8b1c98c2e90635224f6b21c0905dab65ca099c8fe14",
+      "index_sha256": "7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "index_stanza_sha256": "72228090837d38d44fdfc96c8514e58204c06cb00f026cc4c4ee1f430056f7c5",
+      "name": "mmdebstrap",
+      "pre_depends": "",
+      "purpose": "guest-privileged-builder",
+      "recommends": "arch-test, gpg (>= 2.2.8), libdistro-info-perl, libdpkg-perl, mount, uidmap",
+      "release_input_sha256": "0584fba32e13e0ab8285fb16c27adea1ec03a73669c18702821094fd6ca86675",
+      "repository": "main",
+      "role_dependency_closure_complete": false,
+      "status": "AUTHENTICATED_METADATA_ONLY_BINARY_NOT_ACQUIRED",
+      "verification_procedure": "debian-index-and-package"
+    },
+    {
+      "acquisition_approved": false,
+      "architecture": "all",
+      "archive_primary_fingerprints": [
+        "B8B80B5B623EAB6AD8775C45B7C5D7D6350947F8",
+        "04B54C3CDCA79751B16BC6B5225629DF75B188BD",
+        "41587F7DB8C774BCCF131416762F67A0B2C39DE4"
+      ],
+      "artifact_url": "https://deb.debian.org/debian/pool/main/d/debootstrap/debootstrap_1.0.141_all.deb",
+      "authenticated_index_url": "https://deb.debian.org/debian/dists/trixie/main/binary-amd64/by-hash/SHA256/7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "availability": "Listed in retained signed-index chain; live artifact availability not probed.",
+      "binary_cached_verified": false,
+      "candidate_version": "1.0.141",
+      "depends": "wget, distro-info",
+      "execution_boundary": "guest-privileged-builder",
+      "expected_bytes": 50094,
+      "expected_hash_basis": "RETAINED_AUTHENTICATED_PACKAGE_INDEX",
+      "expected_sha256": "8c02cb8ad712eb67afb0d23fab175c562804cc97eda70b70cb0f3bc2a21732d7",
+      "index_sha256": "7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "index_stanza_sha256": "716c6dcfdbab8c9f0bdc28e7b029b55c5b55e593d5ffff27eca259bd5d449034",
+      "name": "debootstrap",
+      "pre_depends": "",
+      "purpose": "guest-privileged-builder",
+      "recommends": "sopv | sqv | gpgv, mount, debian-archive-keyring, arch-test (>= 0.11~)",
+      "release_input_sha256": "0584fba32e13e0ab8285fb16c27adea1ec03a73669c18702821094fd6ca86675",
+      "repository": "main",
+      "role_dependency_closure_complete": false,
+      "status": "AUTHENTICATED_METADATA_ONLY_BINARY_NOT_ACQUIRED",
+      "verification_procedure": "debian-index-and-package"
+    },
+    {
+      "acquisition_approved": false,
+      "architecture": "amd64",
+      "archive_primary_fingerprints": [
+        "05AB90340C0C5E797F44A8C8254CF3B5AEC0A8F0",
+        "5E04A1E3223A19A20706E20F9904613D4CCE68C6"
+      ],
+      "artifact_url": "https://security.debian.org/debian-security/pool/updates/main/a/apt/apt_3.0.4_amd64.deb",
+      "authenticated_index_url": "https://security.debian.org/debian-security/dists/trixie-security/main/binary-amd64/by-hash/SHA256/18f2feb595a1459ac4f7c12b9a35e2e15aa52231efc73c364875509e0cbbcb46",
+      "availability": "Listed in retained signed-index chain; live artifact availability not probed.",
+      "binary_cached_verified": false,
+      "candidate_version": "3.0.4",
+      "depends": "base-passwd (>= 3.6.1) | adduser, sqv (>= 1.3.0), libapt-pkg7.0 (>= 3.0.4), debian-archive-keyring, libc6 (>= 2.38), libgcc-s1 (>= 3.0), libseccomp2 (>= 2.4.2), libssl3t64 (>= 3.0.0), libstdc++6 (>= 13.1), libsystemd0",
+      "execution_boundary": "guest-privileged-builder",
+      "expected_bytes": 1453228,
+      "expected_hash_basis": "RETAINED_AUTHENTICATED_PACKAGE_INDEX",
+      "expected_sha256": "15c2030e0fb46580af4f1b4cc303f4bd26da781b004e99763bc9eff7cf8e19b8",
+      "index_sha256": "18f2feb595a1459ac4f7c12b9a35e2e15aa52231efc73c364875509e0cbbcb46",
+      "index_stanza_sha256": "982d0712305cff3fa4f1bd2c231a7917ed71cbf9f455620258956981ab264482",
+      "name": "apt",
+      "pre_depends": "",
+      "purpose": "guest-privileged-builder",
+      "recommends": "ca-certificates",
+      "release_input_sha256": "787ce8d47494fb7cc048bfb42bf46fa8672f3fb9dede9b02e4120a128bfcb732",
+      "repository": "security",
+      "role_dependency_closure_complete": false,
+      "status": "AUTHENTICATED_METADATA_ONLY_BINARY_NOT_ACQUIRED",
+      "verification_procedure": "debian-index-and-package"
+    },
+    {
+      "acquisition_approved": false,
+      "architecture": "all",
+      "archive_primary_fingerprints": [
+        "B8B80B5B623EAB6AD8775C45B7C5D7D6350947F8",
+        "04B54C3CDCA79751B16BC6B5225629DF75B188BD",
+        "41587F7DB8C774BCCF131416762F67A0B2C39DE4"
+      ],
+      "artifact_url": "https://deb.debian.org/debian/pool/main/d/debian-archive-keyring/debian-archive-keyring_2025.1_all.deb",
+      "authenticated_index_url": "https://deb.debian.org/debian/dists/trixie/main/binary-amd64/by-hash/SHA256/7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "availability": "Listed in retained signed-index chain; live artifact availability not probed.",
+      "binary_cached_verified": false,
+      "candidate_version": "2025.1",
+      "depends": "",
+      "execution_boundary": "guest-privileged-builder",
+      "expected_bytes": 179244,
+      "expected_hash_basis": "RETAINED_AUTHENTICATED_PACKAGE_INDEX",
+      "expected_sha256": "9ea7778e443144ca490668737a8ab22dd3e748bb99e805e22ec055abeb3c7fac",
+      "index_sha256": "7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "index_stanza_sha256": "6280c956a3c42e26e1173d61dfa182d245c0fe0483427ccdcc4c0f1634622111",
+      "name": "debian-archive-keyring",
+      "pre_depends": "",
+      "purpose": "guest-privileged-builder",
+      "recommends": "",
+      "release_input_sha256": "0584fba32e13e0ab8285fb16c27adea1ec03a73669c18702821094fd6ca86675",
+      "repository": "main",
+      "role_dependency_closure_complete": false,
+      "status": "AUTHENTICATED_METADATA_ONLY_BINARY_NOT_ACQUIRED",
+      "verification_procedure": "debian-index-and-package"
+    },
+    {
+      "acquisition_approved": false,
+      "architecture": "amd64",
+      "archive_primary_fingerprints": [
+        "B8B80B5B623EAB6AD8775C45B7C5D7D6350947F8",
+        "04B54C3CDCA79751B16BC6B5225629DF75B188BD",
+        "41587F7DB8C774BCCF131416762F67A0B2C39DE4"
+      ],
+      "artifact_url": "https://deb.debian.org/debian/pool/main/g/gnupg2/gpgv_2.4.7-21+deb13u1+b5_amd64.deb",
+      "authenticated_index_url": "https://deb.debian.org/debian/dists/trixie/main/binary-amd64/by-hash/SHA256/7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "availability": "Listed in retained signed-index chain; live artifact availability not probed.",
+      "binary_cached_verified": false,
+      "candidate_version": "2.4.7-21+deb13u1+b5",
+      "depends": "libbz2-1.0, libc6 (>= 2.38), libgcrypt20 (>= 1.11.0), libgpg-error0 (>= 1.49), zlib1g (>= 1:1.1.4)",
+      "execution_boundary": "guest-privileged-builder",
+      "expected_bytes": 241100,
+      "expected_hash_basis": "RETAINED_AUTHENTICATED_PACKAGE_INDEX",
+      "expected_sha256": "104e4c57b98f0b883aa94c68fbe7ec7b48bcdec7c0f9dedf2a51a5054aaeb5ae",
+      "index_sha256": "7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "index_stanza_sha256": "9c28171811a6da450d2561ef9822dadffcfc9efdce3dd6d257c83e0d9fdc3b9c",
+      "name": "gpgv",
+      "pre_depends": "",
+      "purpose": "guest-privileged-builder",
+      "recommends": "",
+      "release_input_sha256": "0584fba32e13e0ab8285fb16c27adea1ec03a73669c18702821094fd6ca86675",
+      "repository": "main",
+      "role_dependency_closure_complete": false,
+      "status": "AUTHENTICATED_METADATA_ONLY_BINARY_NOT_ACQUIRED",
+      "verification_procedure": "debian-index-and-package"
+    },
+    {
+      "acquisition_approved": false,
+      "architecture": "all",
+      "archive_primary_fingerprints": [
+        "B8B80B5B623EAB6AD8775C45B7C5D7D6350947F8",
+        "04B54C3CDCA79751B16BC6B5225629DF75B188BD",
+        "41587F7DB8C774BCCF131416762F67A0B2C39DE4"
+      ],
+      "artifact_url": "https://deb.debian.org/debian/pool/main/g/gnupg2/gnupg_2.4.7-21+deb13u1_all.deb",
+      "authenticated_index_url": "https://deb.debian.org/debian/dists/trixie/main/binary-amd64/by-hash/SHA256/7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "availability": "Listed in retained signed-index chain; live artifact availability not probed.",
+      "binary_cached_verified": false,
+      "candidate_version": "2.4.7-21+deb13u1",
+      "depends": "dirmngr (<< 2.4.7-21+deb13u1.1~), dirmngr (>= 2.4.7-21+deb13u1), gnupg-l10n (= 2.4.7-21+deb13u1), gpg (<< 2.4.7-21+deb13u1.1~), gpg (>= 2.4.7-21+deb13u1), gpg-agent (<< 2.4.7-21+deb13u1.1~), gpg-agent (>= 2.4.7-21+deb13u1), gpgsm (<< 2.4.7-21+deb13u1.1~), gpgsm (>= 2.4.7-21+deb13u1)",
+      "execution_boundary": "guest-privileged-builder",
+      "expected_bytes": 417112,
+      "expected_hash_basis": "RETAINED_AUTHENTICATED_PACKAGE_INDEX",
+      "expected_sha256": "e68f0fd24a7a62f1112ae3e442564e134f21040492f11d1aefa7b18de93ebf6e",
+      "index_sha256": "7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "index_stanza_sha256": "167b8d081f1c6dd12436707b90c1c58f710b22dad40c319d5acbc31a4bc65e2a",
+      "name": "gnupg",
+      "pre_depends": "",
+      "purpose": "guest-privileged-builder",
+      "recommends": "gnupg-utils (<< 2.4.7-21+deb13u1.1~), gnupg-utils (>= 2.4.7-21+deb13u1), gpg-wks-client (<< 2.4.7-21+deb13u1.1~), gpg-wks-client (>= 2.4.7-21+deb13u1), gpgv (<< 2.4.7-21+deb13u1.1~), gpgv (>= 2.4.7-21+deb13u1)",
+      "release_input_sha256": "0584fba32e13e0ab8285fb16c27adea1ec03a73669c18702821094fd6ca86675",
+      "repository": "main",
+      "role_dependency_closure_complete": false,
+      "status": "AUTHENTICATED_METADATA_ONLY_BINARY_NOT_ACQUIRED",
+      "verification_procedure": "debian-index-and-package"
+    },
+    {
+      "acquisition_approved": false,
+      "architecture": "amd64",
+      "archive_primary_fingerprints": [
+        "B8B80B5B623EAB6AD8775C45B7C5D7D6350947F8",
+        "04B54C3CDCA79751B16BC6B5225629DF75B188BD",
+        "41587F7DB8C774BCCF131416762F67A0B2C39DE4"
+      ],
+      "artifact_url": "https://deb.debian.org/debian/pool/main/e/e2fsprogs/e2fsprogs_1.47.2-3+b12_amd64.deb",
+      "authenticated_index_url": "https://deb.debian.org/debian/dists/trixie/main/binary-amd64/by-hash/SHA256/7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "availability": "Listed in retained signed-index chain; live artifact availability not probed.",
+      "binary_cached_verified": false,
+      "candidate_version": "1.47.2-3+b12",
+      "depends": "logsave",
+      "execution_boundary": "guest-privileged-builder",
+      "expected_bytes": 591288,
+      "expected_hash_basis": "RETAINED_AUTHENTICATED_PACKAGE_INDEX",
+      "expected_sha256": "e9e638eb3e22b5f14d01ce0b28aa512a5a22fcc0e70d1c733444579b67ea236b",
+      "index_sha256": "7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "index_stanza_sha256": "794454012376beefbfa8dcb0b4127094984657bb891aab0ae5671a0269049125",
+      "name": "e2fsprogs",
+      "pre_depends": "libblkid1 (>= 2.36), libc6 (>= 2.38), libcom-err2 (>= 1.43.9), libext2fs2t64 (= 1.47.2-3+b12), libss2 (>= 1.38), libuuid1 (>= 2.16)",
+      "purpose": "guest-privileged-builder",
+      "recommends": "e2fsprogs-l10n",
+      "release_input_sha256": "0584fba32e13e0ab8285fb16c27adea1ec03a73669c18702821094fd6ca86675",
+      "repository": "main",
+      "role_dependency_closure_complete": false,
+      "status": "AUTHENTICATED_METADATA_ONLY_BINARY_NOT_ACQUIRED",
+      "verification_procedure": "debian-index-and-package"
+    },
+    {
+      "acquisition_approved": false,
+      "architecture": "amd64",
+      "archive_primary_fingerprints": [
+        "B8B80B5B623EAB6AD8775C45B7C5D7D6350947F8",
+        "04B54C3CDCA79751B16BC6B5225629DF75B188BD",
+        "41587F7DB8C774BCCF131416762F67A0B2C39DE4"
+      ],
+      "artifact_url": "https://deb.debian.org/debian/pool/main/libi/libisoburn/xorriso_1.5.6-1.2+b1_amd64.deb",
+      "authenticated_index_url": "https://deb.debian.org/debian/dists/trixie/main/binary-amd64/by-hash/SHA256/7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "availability": "Listed in retained signed-index chain; live artifact availability not probed.",
+      "binary_cached_verified": false,
+      "candidate_version": "1.5.6-1.2+b1",
+      "depends": "libc6 (>= 2.34), libisoburn1t64 (= 1.5.6-1.2+b1)",
+      "execution_boundary": "guest-privileged-builder",
+      "expected_bytes": 323180,
+      "expected_hash_basis": "RETAINED_AUTHENTICATED_PACKAGE_INDEX",
+      "expected_sha256": "9ee40b0f45479283c1c69e5d914f69c44051c61b6efb3f86994238a62ceddd1a",
+      "index_sha256": "7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "index_stanza_sha256": "c9963a25d87e5571b357ca978a9cfe396d731d0f43c369635cb4a1b4d7b3604e",
+      "name": "xorriso",
+      "pre_depends": "",
+      "purpose": "Linux media tool; not a macOS executable.",
+      "recommends": "",
+      "release_input_sha256": "0584fba32e13e0ab8285fb16c27adea1ec03a73669c18702821094fd6ca86675",
+      "repository": "main",
+      "role_dependency_closure_complete": false,
+      "status": "AUTHENTICATED_METADATA_ONLY_BINARY_NOT_ACQUIRED",
+      "verification_procedure": "debian-index-and-package"
+    },
+    {
+      "acquisition_approved": false,
+      "architecture": "amd64",
+      "archive_primary_fingerprints": [
+        "B8B80B5B623EAB6AD8775C45B7C5D7D6350947F8",
+        "04B54C3CDCA79751B16BC6B5225629DF75B188BD",
+        "41587F7DB8C774BCCF131416762F67A0B2C39DE4"
+      ],
+      "artifact_url": "https://deb.debian.org/debian/pool/main/g/gcc-defaults/gcc_14.2.0-1_amd64.deb",
+      "authenticated_index_url": "https://deb.debian.org/debian/dists/trixie/main/binary-amd64/by-hash/SHA256/7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "availability": "Listed in retained signed-index chain; live artifact availability not probed.",
+      "binary_cached_verified": false,
+      "candidate_version": "4:14.2.0-1",
+      "depends": "cpp (= 4:14.2.0-1), cpp-x86-64-linux-gnu (= 4:14.2.0-1), gcc-14 (>= 14.2.0-6~), gcc-x86-64-linux-gnu (= 4:14.2.0-1)",
+      "execution_boundary": "unprivileged-guest-build",
+      "expected_bytes": 5136,
+      "expected_hash_basis": "RETAINED_AUTHENTICATED_PACKAGE_INDEX",
+      "expected_sha256": "eee65c41a441c57c05f754ced1b9d093956966a1c7da9938c3ec00d3dc2f905d",
+      "index_sha256": "7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "index_stanza_sha256": "826e7699b109ac0a543ede55cd1f442186a3f37769962c70a001a03b0d22aaee",
+      "name": "gcc",
+      "pre_depends": "",
+      "purpose": "unprivileged-guest-build",
+      "recommends": "libc6-dev | libc-dev",
+      "release_input_sha256": "0584fba32e13e0ab8285fb16c27adea1ec03a73669c18702821094fd6ca86675",
+      "repository": "main",
+      "role_dependency_closure_complete": false,
+      "status": "AUTHENTICATED_METADATA_ONLY_BINARY_NOT_ACQUIRED",
+      "verification_procedure": "debian-index-and-package"
+    },
+    {
+      "acquisition_approved": false,
+      "architecture": "amd64",
+      "archive_primary_fingerprints": [
+        "B8B80B5B623EAB6AD8775C45B7C5D7D6350947F8",
+        "04B54C3CDCA79751B16BC6B5225629DF75B188BD",
+        "41587F7DB8C774BCCF131416762F67A0B2C39DE4"
+      ],
+      "artifact_url": "https://deb.debian.org/debian/pool/main/g/gcc-defaults/g++_14.2.0-1_amd64.deb",
+      "authenticated_index_url": "https://deb.debian.org/debian/dists/trixie/main/binary-amd64/by-hash/SHA256/7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "availability": "Listed in retained signed-index chain; live artifact availability not probed.",
+      "binary_cached_verified": false,
+      "candidate_version": "4:14.2.0-1",
+      "depends": "cpp (= 4:14.2.0-1), cpp-x86-64-linux-gnu (= 4:14.2.0-1), gcc (= 4:14.2.0-1), g++-14 (>= 14.2.0-6~), g++-x86-64-linux-gnu (= 4:14.2.0-1), gcc-14 (>= 14.2.0-6~)",
+      "execution_boundary": "unprivileged-guest-build",
+      "expected_bytes": 1344,
+      "expected_hash_basis": "RETAINED_AUTHENTICATED_PACKAGE_INDEX",
+      "expected_sha256": "f86661c021ab2acb39ceb87315e7c2d4d420fdadc19945d5d589f3953410445c",
+      "index_sha256": "7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "index_stanza_sha256": "79f69bff9b2119ea7bb49abb4894730ef52416afffd4e2373ecc54754892d89d",
+      "name": "g++",
+      "pre_depends": "",
+      "purpose": "unprivileged-guest-build",
+      "recommends": "",
+      "release_input_sha256": "0584fba32e13e0ab8285fb16c27adea1ec03a73669c18702821094fd6ca86675",
+      "repository": "main",
+      "role_dependency_closure_complete": false,
+      "status": "AUTHENTICATED_METADATA_ONLY_BINARY_NOT_ACQUIRED",
+      "verification_procedure": "debian-index-and-package"
+    },
+    {
+      "acquisition_approved": false,
+      "architecture": "amd64",
+      "archive_primary_fingerprints": [
+        "B8B80B5B623EAB6AD8775C45B7C5D7D6350947F8",
+        "04B54C3CDCA79751B16BC6B5225629DF75B188BD",
+        "41587F7DB8C774BCCF131416762F67A0B2C39DE4"
+      ],
+      "artifact_url": "https://deb.debian.org/debian/pool/main/m/make-dfsg/make_4.4.1-2_amd64.deb",
+      "authenticated_index_url": "https://deb.debian.org/debian/dists/trixie/main/binary-amd64/by-hash/SHA256/7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "availability": "Listed in retained signed-index chain; live artifact availability not probed.",
+      "binary_cached_verified": false,
+      "candidate_version": "4.4.1-2",
+      "depends": "libc6 (>= 2.38)",
+      "execution_boundary": "unprivileged-guest-build",
+      "expected_bytes": 463104,
+      "expected_hash_basis": "RETAINED_AUTHENTICATED_PACKAGE_INDEX",
+      "expected_sha256": "70a9709e665383b06068ccd423d62ea191b65355f318a25565dbf324b254cec6",
+      "index_sha256": "7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "index_stanza_sha256": "a726a848516127007edec9d845b4d3f29b57f53d8b0f7ff4f47e63bb2e8026e5",
+      "name": "make",
+      "pre_depends": "",
+      "purpose": "unprivileged-guest-build",
+      "recommends": "",
+      "release_input_sha256": "0584fba32e13e0ab8285fb16c27adea1ec03a73669c18702821094fd6ca86675",
+      "repository": "main",
+      "role_dependency_closure_complete": false,
+      "status": "AUTHENTICATED_METADATA_ONLY_BINARY_NOT_ACQUIRED",
+      "verification_procedure": "debian-index-and-package"
+    },
+    {
+      "acquisition_approved": false,
+      "architecture": "amd64",
+      "archive_primary_fingerprints": [
+        "B8B80B5B623EAB6AD8775C45B7C5D7D6350947F8",
+        "04B54C3CDCA79751B16BC6B5225629DF75B188BD",
+        "41587F7DB8C774BCCF131416762F67A0B2C39DE4"
+      ],
+      "artifact_url": "https://deb.debian.org/debian/pool/main/p/pkgconf/pkg-config_1.8.1-4_amd64.deb",
+      "authenticated_index_url": "https://deb.debian.org/debian/dists/trixie/main/binary-amd64/by-hash/SHA256/7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "availability": "Listed in retained signed-index chain; live artifact availability not probed.",
+      "binary_cached_verified": false,
+      "candidate_version": "1.8.1-4",
+      "depends": "pkgconf (>= 1.8.1-4)",
+      "execution_boundary": "unprivileged-guest-build",
+      "expected_bytes": 13968,
+      "expected_hash_basis": "RETAINED_AUTHENTICATED_PACKAGE_INDEX",
+      "expected_sha256": "385209ba52e5c97808bbdc2fc4da22aea9020f96fbab6fbfb144921c4a31d400",
+      "index_sha256": "7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "index_stanza_sha256": "869e77ed1388e8395bc7e09ee96f81248d42356a837baaa8eba3dcbc7a995ab8",
+      "name": "pkg-config",
+      "pre_depends": "",
+      "purpose": "unprivileged-guest-build",
+      "recommends": "",
+      "release_input_sha256": "0584fba32e13e0ab8285fb16c27adea1ec03a73669c18702821094fd6ca86675",
+      "repository": "main",
+      "role_dependency_closure_complete": false,
+      "status": "AUTHENTICATED_METADATA_ONLY_BINARY_NOT_ACQUIRED",
+      "verification_procedure": "debian-index-and-package"
+    },
+    {
+      "acquisition_approved": false,
+      "architecture": "amd64",
+      "archive_primary_fingerprints": [
+        "B8B80B5B623EAB6AD8775C45B7C5D7D6350947F8",
+        "04B54C3CDCA79751B16BC6B5225629DF75B188BD",
+        "41587F7DB8C774BCCF131416762F67A0B2C39DE4"
+      ],
+      "artifact_url": "https://deb.debian.org/debian/pool/main/g/glibc/libc6-dev_2.41-12+deb13u4_amd64.deb",
+      "authenticated_index_url": "https://deb.debian.org/debian/dists/trixie/main/binary-amd64/by-hash/SHA256/7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "availability": "Listed in retained signed-index chain; live artifact availability not probed.",
+      "binary_cached_verified": false,
+      "candidate_version": "2.41-12+deb13u4",
+      "depends": "libc6 (= 2.41-12+deb13u4), libc-dev-bin (= 2.41-12+deb13u4), linux-libc-dev, libcrypt-dev, rpcsvc-proto",
+      "execution_boundary": "unprivileged-guest-build",
+      "expected_bytes": 1994660,
+      "expected_hash_basis": "RETAINED_AUTHENTICATED_PACKAGE_INDEX",
+      "expected_sha256": "1fda734dabcd80b77266a09ab62b0f1e3e16d8091db62899890b2200745632a2",
+      "index_sha256": "7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "index_stanza_sha256": "8d1c77ccd873d046acfaffe65078704e3ad6d658e83bef7b1a56f3da188dcc72",
+      "name": "libc6-dev",
+      "pre_depends": "",
+      "purpose": "unprivileged-guest-build",
+      "recommends": "",
+      "release_input_sha256": "0584fba32e13e0ab8285fb16c27adea1ec03a73669c18702821094fd6ca86675",
+      "repository": "main",
+      "role_dependency_closure_complete": false,
+      "status": "AUTHENTICATED_METADATA_ONLY_BINARY_NOT_ACQUIRED",
+      "verification_procedure": "debian-index-and-package"
+    },
+    {
+      "acquisition_approved": false,
+      "architecture": "amd64",
+      "archive_primary_fingerprints": [
+        "B8B80B5B623EAB6AD8775C45B7C5D7D6350947F8",
+        "04B54C3CDCA79751B16BC6B5225629DF75B188BD",
+        "41587F7DB8C774BCCF131416762F67A0B2C39DE4"
+      ],
+      "artifact_url": "https://deb.debian.org/debian/pool/main/p/python3-defaults/python3_3.13.5-1_amd64.deb",
+      "authenticated_index_url": "https://deb.debian.org/debian/dists/trixie/main/binary-amd64/by-hash/SHA256/7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "availability": "Listed in retained signed-index chain; live artifact availability not probed.",
+      "binary_cached_verified": false,
+      "candidate_version": "3.13.5-1",
+      "depends": "python3.13 (>= 3.13.5-1~), libpython3-stdlib (= 3.13.5-1)",
+      "execution_boundary": "unprivileged-guest-build",
+      "expected_bytes": 28244,
+      "expected_hash_basis": "RETAINED_AUTHENTICATED_PACKAGE_INDEX",
+      "expected_sha256": "c1388174dc7140e6c19a6dd39f8a0dcb38a835cd66c65644e0dded43d5223cb0",
+      "index_sha256": "7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "index_stanza_sha256": "1e490e4d4717bd3ab23cb0cff9e2fe8d4904c55073704ff517adc42a24ed3569",
+      "name": "python3",
+      "pre_depends": "python3-minimal (= 3.13.5-1)",
+      "purpose": "unprivileged-guest-build",
+      "recommends": "",
+      "release_input_sha256": "0584fba32e13e0ab8285fb16c27adea1ec03a73669c18702821094fd6ca86675",
+      "repository": "main",
+      "role_dependency_closure_complete": false,
+      "status": "AUTHENTICATED_METADATA_ONLY_BINARY_NOT_ACQUIRED",
+      "verification_procedure": "debian-index-and-package"
+    },
+    {
+      "acquisition_approved": false,
+      "architecture": "amd64",
+      "archive_primary_fingerprints": [
+        "05AB90340C0C5E797F44A8C8254CF3B5AEC0A8F0",
+        "5E04A1E3223A19A20706E20F9904613D4CCE68C6"
+      ],
+      "artifact_url": "https://security.debian.org/debian-security/pool/updates/main/p/postgresql-17/postgresql-17_17.12-0+deb13u1_amd64.deb",
+      "authenticated_index_url": "https://security.debian.org/debian-security/dists/trixie-security/main/binary-amd64/by-hash/SHA256/18f2feb595a1459ac4f7c12b9a35e2e15aa52231efc73c364875509e0cbbcb46",
+      "availability": "Listed in retained signed-index chain; live artifact availability not probed.",
+      "binary_cached_verified": false,
+      "candidate_version": "17.12-0+deb13u1",
+      "depends": "locales | locales-all, postgresql-client-17, postgresql-common (>= 252~), ssl-cert, tzdata, debconf (>= 0.5) | debconf-2.0, libc6 (>= 2.38), libgcc-s1 (>= 3.0), libgssapi-krb5-2 (>= 1.14+dfsg), libicu76 (>= 76.1-1~), libldap2 (>= 2.6.2), libllvm19 (>= 1:19.1.0), liblz4-1 (>= 0.0~r130), libpam0g (>= 0.99.7.1), libpq5 (>= 17~~), libselinux1 (>= 3.1~), libssl3t64 (>= 3.4.0), libstdc++6 (>= 5.2), libsystemd0, libuuid1 (>= 2.16), libxml2 (>= 2.7.4), libxslt1.1 (>= 1.1.25), libzstd1 (>= 1.5.5), zlib1g (>= 1:1.1.4)",
+      "execution_boundary": "guest-fixture-service",
+      "expected_bytes": 16760112,
+      "expected_hash_basis": "RETAINED_AUTHENTICATED_PACKAGE_INDEX",
+      "expected_sha256": "72443dcedfa0bdfa79dafdf414c18498b89929eeee1555e987c87154f3082fea",
+      "index_sha256": "18f2feb595a1459ac4f7c12b9a35e2e15aa52231efc73c364875509e0cbbcb46",
+      "index_stanza_sha256": "09f9d671ff8c45c24b84f04a065bca9fb9f03fb9d9d5292d134e10184e9cd99f",
+      "name": "postgresql-17",
+      "pre_depends": "",
+      "purpose": "Candidate differs from development PostgreSQL16.4; compatibility approval required.",
+      "recommends": "sysstat",
+      "release_input_sha256": "787ce8d47494fb7cc048bfb42bf46fa8672f3fb9dede9b02e4120a128bfcb732",
+      "repository": "security",
+      "role_dependency_closure_complete": false,
+      "status": "AUTHENTICATED_METADATA_ONLY_BINARY_NOT_ACQUIRED",
+      "verification_procedure": "debian-index-and-package"
+    },
+    {
+      "acquisition_approved": false,
+      "architecture": "amd64",
+      "archive_primary_fingerprints": [
+        "05AB90340C0C5E797F44A8C8254CF3B5AEC0A8F0",
+        "5E04A1E3223A19A20706E20F9904613D4CCE68C6"
+      ],
+      "artifact_url": "https://security.debian.org/debian-security/pool/updates/main/r/redis/redis-server_8.0.2-3+deb13u3_amd64.deb",
+      "authenticated_index_url": "https://security.debian.org/debian-security/dists/trixie-security/main/binary-amd64/by-hash/SHA256/18f2feb595a1459ac4f7c12b9a35e2e15aa52231efc73c364875509e0cbbcb46",
+      "availability": "Listed in retained signed-index chain; live artifact availability not probed.",
+      "binary_cached_verified": false,
+      "candidate_version": "5:8.0.2-3+deb13u3",
+      "depends": "redis-tools (= 5:8.0.2-3+deb13u3)",
+      "execution_boundary": "guest-fixture-service",
+      "expected_bytes": 67364,
+      "expected_hash_basis": "RETAINED_AUTHENTICATED_PACKAGE_INDEX",
+      "expected_sha256": "16b5435d05745503f29c8b4ced5bdce3e800ae5370d5f70e6519664d7515cb0f",
+      "index_sha256": "18f2feb595a1459ac4f7c12b9a35e2e15aa52231efc73c364875509e0cbbcb46",
+      "index_stanza_sha256": "59ad650a9bd806385fd1791f04b867c693bf2b3c663d61a3856dcd90a6d92d17",
+      "name": "redis-server",
+      "pre_depends": "init-system-helpers (>= 1.54~)",
+      "purpose": "Candidate differs from development Redis7.2; compatibility approval required.",
+      "recommends": "",
+      "release_input_sha256": "787ce8d47494fb7cc048bfb42bf46fa8672f3fb9dede9b02e4120a128bfcb732",
+      "repository": "security",
+      "role_dependency_closure_complete": false,
+      "status": "AUTHENTICATED_METADATA_ONLY_BINARY_NOT_ACQUIRED",
+      "verification_procedure": "debian-index-and-package"
+    },
+    {
+      "acquisition_approved": false,
+      "architecture": "amd64",
+      "archive_primary_fingerprints": [
+        "B8B80B5B623EAB6AD8775C45B7C5D7D6350947F8",
+        "04B54C3CDCA79751B16BC6B5225629DF75B188BD",
+        "41587F7DB8C774BCCF131416762F67A0B2C39DE4"
+      ],
+      "artifact_url": "https://deb.debian.org/debian/pool/main/d/dnsmasq/dnsmasq-base_2.91-1+deb13u2_amd64.deb",
+      "authenticated_index_url": "https://deb.debian.org/debian/dists/trixie/main/binary-amd64/by-hash/SHA256/7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "availability": "Listed in retained signed-index chain; live artifact availability not probed.",
+      "binary_cached_verified": false,
+      "candidate_version": "2.91-1+deb13u2",
+      "depends": "passwd, libc6 (>= 2.38), libdbus-1-3 (>= 1.10), libgmp10 (>= 2:6.3.0+dfsg), libhogweed6t64 (>= 2.4-3), libidn2-0 (>= 2.0.0), libnetfilter-conntrack3 (>= 1.0.1), libnettle8t64 (>= 2.4-3), libnftables1 (>= 1.0.2)",
+      "execution_boundary": "guest-fixture-service",
+      "expected_bytes": 507160,
+      "expected_hash_basis": "RETAINED_AUTHENTICATED_PACKAGE_INDEX",
+      "expected_sha256": "fcf9e2d93795a0ca043fd22f0de96748c718b9411a5a48f9c0bb1bdb267d4639",
+      "index_sha256": "7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "index_stanza_sha256": "e4864efaa053e1a09f44dcb9faf6899dd79abd4dd4726ed877abf0a197831cd9",
+      "name": "dnsmasq-base",
+      "pre_depends": "",
+      "purpose": "Offline no-upstream DNS fixture only.",
+      "recommends": "dns-root-data",
+      "release_input_sha256": "0584fba32e13e0ab8285fb16c27adea1ec03a73669c18702821094fd6ca86675",
+      "repository": "main",
+      "role_dependency_closure_complete": false,
+      "status": "AUTHENTICATED_METADATA_ONLY_BINARY_NOT_ACQUIRED",
+      "verification_procedure": "debian-index-and-package"
+    },
+    {
+      "acquisition_approved": false,
+      "architecture": "amd64",
+      "archive_primary_fingerprints": [
+        "B8B80B5B623EAB6AD8775C45B7C5D7D6350947F8",
+        "04B54C3CDCA79751B16BC6B5225629DF75B188BD",
+        "41587F7DB8C774BCCF131416762F67A0B2C39DE4"
+      ],
+      "artifact_url": "https://deb.debian.org/debian/pool/main/t/tcpdump/tcpdump_4.99.5-2_amd64.deb",
+      "authenticated_index_url": "https://deb.debian.org/debian/dists/trixie/main/binary-amd64/by-hash/SHA256/7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "availability": "Listed in retained signed-index chain; live artifact availability not probed.",
+      "binary_cached_verified": false,
+      "candidate_version": "4.99.5-2",
+      "depends": "adduser, libc6 (>= 2.38), libpcap0.8t64 (>= 1.9.1), libssl3t64 (>= 3.0.0)",
+      "execution_boundary": "guest-observer-privilege-reviewed",
+      "expected_bytes": 471048,
+      "expected_hash_basis": "RETAINED_AUTHENTICATED_PACKAGE_INDEX",
+      "expected_sha256": "c35a180eb0ee118976c4648473de0beb36788dc2ec6986ab880722f5a9868ba6",
+      "index_sha256": "7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "index_stanza_sha256": "6ecd7966dd1547d3fe7c4214fc34cbf8512ed67893c6c46ed326801ff4e2ceb9",
+      "name": "tcpdump",
+      "pre_depends": "",
+      "purpose": "guest-observer-privilege-reviewed",
+      "recommends": "",
+      "release_input_sha256": "0584fba32e13e0ab8285fb16c27adea1ec03a73669c18702821094fd6ca86675",
+      "repository": "main",
+      "role_dependency_closure_complete": false,
+      "status": "AUTHENTICATED_METADATA_ONLY_BINARY_NOT_ACQUIRED",
+      "verification_procedure": "debian-index-and-package"
+    },
+    {
+      "acquisition_approved": false,
+      "architecture": "amd64",
+      "archive_primary_fingerprints": [
+        "B8B80B5B623EAB6AD8775C45B7C5D7D6350947F8",
+        "04B54C3CDCA79751B16BC6B5225629DF75B188BD",
+        "41587F7DB8C774BCCF131416762F67A0B2C39DE4"
+      ],
+      "artifact_url": "https://deb.debian.org/debian/pool/main/s/strace/strace_6.13+ds-1_amd64.deb",
+      "authenticated_index_url": "https://deb.debian.org/debian/dists/trixie/main/binary-amd64/by-hash/SHA256/7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "availability": "Listed in retained signed-index chain; live artifact availability not probed.",
+      "binary_cached_verified": false,
+      "candidate_version": "6.13+ds-1",
+      "depends": "libc6 (>= 2.38), libunwind8",
+      "execution_boundary": "guest-observer-privilege-reviewed",
+      "expected_bytes": 1422560,
+      "expected_hash_basis": "RETAINED_AUTHENTICATED_PACKAGE_INDEX",
+      "expected_sha256": "cae290b67cf835350a2cde58ca332256fba475784b3e02a9a8677d73eaf47511",
+      "index_sha256": "7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "index_stanza_sha256": "65deaf952be5a50fba5bf5810242843674af57ae42489ce86515a8927abf6cd9",
+      "name": "strace",
+      "pre_depends": "",
+      "purpose": "guest-observer-privilege-reviewed",
+      "recommends": "",
+      "release_input_sha256": "0584fba32e13e0ab8285fb16c27adea1ec03a73669c18702821094fd6ca86675",
+      "repository": "main",
+      "role_dependency_closure_complete": false,
+      "status": "AUTHENTICATED_METADATA_ONLY_BINARY_NOT_ACQUIRED",
+      "verification_procedure": "debian-index-and-package"
+    },
+    {
+      "acquisition_approved": false,
+      "architecture": "amd64",
+      "archive_primary_fingerprints": [
+        "B8B80B5B623EAB6AD8775C45B7C5D7D6350947F8",
+        "04B54C3CDCA79751B16BC6B5225629DF75B188BD",
+        "41587F7DB8C774BCCF131416762F67A0B2C39DE4"
+      ],
+      "artifact_url": "https://deb.debian.org/debian/pool/main/libc/libcap2/libcap2-bin_2.75-10+deb13u1+b3_amd64.deb",
+      "authenticated_index_url": "https://deb.debian.org/debian/dists/trixie/main/binary-amd64/by-hash/SHA256/7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "availability": "Listed in retained signed-index chain; live artifact availability not probed.",
+      "binary_cached_verified": true,
+      "candidate_version": "1:2.75-10+deb13u1+b3",
+      "depends": "libc6 (>= 2.38), libcap2 (>= 1:2.63)",
+      "execution_boundary": "guest-observer-privilege-reviewed",
+      "expected_bytes": 36456,
+      "expected_hash_basis": "RETAINED_AUTHENTICATED_PACKAGE_INDEX",
+      "expected_sha256": "6404b8ee315ce3eb8e273981650e419ff0e91aed5213d4975a6895f98944ea80",
+      "index_sha256": "7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "index_stanza_sha256": "3d6b2f3dcf136a436001f70a35ce44438589dde5210af3cd2cdac6bf55d13119",
+      "name": "libcap2-bin",
+      "pre_depends": "",
+      "purpose": "guest-observer-privilege-reviewed",
+      "recommends": "libpam-cap",
+      "release_input_sha256": "0584fba32e13e0ab8285fb16c27adea1ec03a73669c18702821094fd6ca86675",
+      "repository": "main",
+      "role_dependency_closure_complete": false,
+      "status": "VERIFIED_EXISTING_PACKAGE_INPUT",
+      "verification_procedure": "debian-index-and-package"
+    },
+    {
+      "acquisition_approved": false,
+      "architecture": "amd64",
+      "archive_primary_fingerprints": [
+        "05AB90340C0C5E797F44A8C8254CF3B5AEC0A8F0",
+        "5E04A1E3223A19A20706E20F9904613D4CCE68C6"
+      ],
+      "artifact_url": "https://security.debian.org/debian-security/pool/updates/main/l/linux/bpftool_7.5.0+6.12.117-1_amd64.deb",
+      "authenticated_index_url": "https://security.debian.org/debian-security/dists/trixie-security/main/binary-amd64/by-hash/SHA256/18f2feb595a1459ac4f7c12b9a35e2e15aa52231efc73c364875509e0cbbcb46",
+      "availability": "Listed in retained signed-index chain; live artifact availability not probed.",
+      "binary_cached_verified": true,
+      "candidate_version": "7.5.0+6.12.117-1",
+      "depends": "libc6 (>= 2.38), libcap2 (>= 1:2.10), libelf1t64 (>= 0.144), zlib1g (>= 1:1.2.3.4)",
+      "execution_boundary": "guest-observer-privilege-reviewed",
+      "expected_bytes": 1813572,
+      "expected_hash_basis": "RETAINED_AUTHENTICATED_PACKAGE_INDEX",
+      "expected_sha256": "b7970026069954a0ebf223725919b7d3d09c63e3564ac5fe79f049b0b8d40f0e",
+      "index_sha256": "18f2feb595a1459ac4f7c12b9a35e2e15aa52231efc73c364875509e0cbbcb46",
+      "index_stanza_sha256": "98f58c402a739237692ce8f5c41cded1167188f065726325f1bca07e4dab052e",
+      "name": "bpftool",
+      "pre_depends": "",
+      "purpose": "guest-observer-privilege-reviewed",
+      "recommends": "",
+      "release_input_sha256": "787ce8d47494fb7cc048bfb42bf46fa8672f3fb9dede9b02e4120a128bfcb732",
+      "repository": "security",
+      "role_dependency_closure_complete": false,
+      "status": "VERIFIED_EXISTING_PACKAGE_INPUT",
+      "verification_procedure": "debian-index-and-package"
+    },
+    {
+      "acquisition_approved": false,
+      "architecture": "amd64",
+      "archive_primary_fingerprints": [
+        "05AB90340C0C5E797F44A8C8254CF3B5AEC0A8F0",
+        "5E04A1E3223A19A20706E20F9904613D4CCE68C6"
+      ],
+      "artifact_url": "https://security.debian.org/debian-security/pool/updates/main/o/openssl/openssl_3.5.7-1~deb13u3_amd64.deb",
+      "authenticated_index_url": "https://security.debian.org/debian-security/dists/trixie-security/main/binary-amd64/by-hash/SHA256/18f2feb595a1459ac4f7c12b9a35e2e15aa52231efc73c364875509e0cbbcb46",
+      "availability": "Listed in retained signed-index chain; live artifact availability not probed.",
+      "binary_cached_verified": true,
+      "candidate_version": "3.5.7-1~deb13u3",
+      "depends": "libc6 (>= 2.34), libssl3t64 (>= 3.5.0)",
+      "execution_boundary": "guest-observer-privilege-reviewed",
+      "expected_bytes": 1508068,
+      "expected_hash_basis": "RETAINED_AUTHENTICATED_PACKAGE_INDEX",
+      "expected_sha256": "43a9cbcf2a8a0e1f0a1c3f5a33ee1f56b269690e7a2129f2b2d0582e789589d7",
+      "index_sha256": "18f2feb595a1459ac4f7c12b9a35e2e15aa52231efc73c364875509e0cbbcb46",
+      "index_stanza_sha256": "5b2965092f46f3a1845b66c10ceab039bcf32da7657ebc0adac21e3052e1c263",
+      "name": "openssl",
+      "pre_depends": "",
+      "purpose": "guest-observer-privilege-reviewed",
+      "recommends": "",
+      "release_input_sha256": "787ce8d47494fb7cc048bfb42bf46fa8672f3fb9dede9b02e4120a128bfcb732",
+      "repository": "security",
+      "role_dependency_closure_complete": false,
+      "status": "VERIFIED_EXISTING_PACKAGE_INPUT",
+      "verification_procedure": "debian-index-and-package"
+    }
+  ],
+  "debian_trust_references": {
+    "method": "official HTTPS full fingerprint cross-check; no local web-of-trust/ultimate ownertrust grant",
+    "references": [
+      "https://www.debian.org/CD/verify",
+      "https://keyring.debian.org/",
+      "https://ftp-master.debian.org/keys.html",
+      "https://lists.debian.org/debian-devel-announce/2023/03/msg00001.html",
+      "https://lists.debian.org/debian-devel-announce/2025/04/msg00001.html"
+    ],
+    "status_file_sha256": {
+      "InRelease.verified.status": "29a654e93143f2d793fb23bfad6157b61aa28a202824fe54b28392bffc286b6e",
+      "cd-checksums.status": "66b79a82ce7fe7865d052d986fada8bc8b7ad678a773bbb626250bbaea1afe8b",
+      "security-InRelease.verified.status": "87b895797a6bfc10391eb334f9e8fc4cf272707bcf011fc199eb78820da1e716"
+    }
+  },
+  "explicit_rejections": [
+    "No Node20 or Debian libnode-dev20 substitution for Node22 application/header candidate.",
+    "No automatic PostgreSQL17/Redis8 fixture replacement or compatibility approval.",
+    "No OVMF/GRUB/shim or PXE/VGA ROM loading without a separate reviewed need and lock.",
+    "No release-candidate QEMU11.2.0-rc0 simply because download-page build instructions use it.",
+    "No default bootstrap modes, external mirrors, privileged host setup or automatic source builds."
+  ],
+  "freshness": {
+    "main_has_valid_until": false,
+    "new_signed_metadata_acquired": false,
+    "security_advisory_completeness_verified": false,
+    "security_valid_until": "2026-11-22T22:18:18Z"
+  },
+  "future_verification_procedures": {
+    "debian-index-and-package": {
+      "boundary": "read-only unprivileged artifact verification; not executed",
+      "command_templates": [
+        "gpgv --status-fd 1 --keyring \"$ARCHIVE_ONLY_KEYRING\" --output \"$AUTHENTICATED_RELEASE\" \"$INRELEASE\"",
+        "shasum -a 256 \"$INDEX_FILE\" \"$SELECTED_DEB\""
+      ],
+      "limits": "Compare outputs with authenticated expected sizes/hashes; a command exit alone is insufficient.",
+      "sequence": [
+        "Use approved archive primary fingerprints, isolated keyring and trusted current time.",
+        "Verify retained InRelease; match exact by-hash index size/digest and suite/architecture.",
+        "Match selected raw stanza hash, package version/architecture/size/SHA256.",
+        "Verify complete .deb bytes, controls and separate role dependency/Essential/Pre-Depends closure."
+      ]
+    },
+    "homebrew-binary": {
+      "command_templates": [
+        "shasum -a 256 \"$QEMU_BOTTLE\""
+      ],
+      "limits": "No independent bottle signature/attestation verification established by this research; upstream QEMU signature is inapplicable.",
+      "sequence": [
+        "Approve packager/metadata revision, provenance/attestation policy and macOS tag compatibility.",
+        "Compare immutable formula/API claims and selected bottle SHA256.",
+        "After payload approval, verify binary/library/ROM contents and all transitive dependencies; no automatic installation."
+      ]
+    },
+    "node-release": {
+      "command_templates": [
+        "gpgv --status-fd 1 --keyring \"$NODE_ONLY_KEYRING\" --output \"$AUTHENTICATED_NODE_SUMS\" SHASUMS256.txt.asc",
+        "shasum -a 256 \"$NODE_ARCHIVE\" \"$NODE_HEADERS_ARCHIVE\""
+      ],
+      "sequence": [
+        "Authenticate approved releaser fingerprint/key and checksum signature.",
+        "After payload approval match exact Linux x64 and header archive names/sizes/digests.",
+        "Validate matching toolchain/headers and application/native build dependencies without implicit downloads."
+      ]
+    },
+    "qemu-source": {
+      "command_templates": [
+        "gpgv --status-fd 1 --keyring \"$QEMU_ONLY_KEYRING\" qemu-11.1.3.tar.xz.sig qemu-11.1.3.tar.xz",
+        "shasum -a 256 qemu-11.1.3.tar.xz"
+      ],
+      "sequence": [
+        "Approve fingerprint bootstrap and verifier trust.",
+        "After separately approved payload acquisition, validate detached signature and full source digest/size.",
+        "Lock all build/tool/SDK/firmware dependencies and measure resulting executable; source verification alone does not authenticate a built binary."
+      ]
+    }
+  },
+  "independent_review": {
+    "new_artifact_availability_checks": false,
+    "new_signature_verification": false,
+    "operator_approval": false,
+    "review_scope": [
+      "28 retained-index candidate identities/stanza hashes/size/SHA256/dependency fields/URLs",
+      "Retained index and InRelease hashes, signer mappings and signature-status hashes",
+      "Three reused binary sizes/SHA256",
+      "Five A0 preservation hashes and OS/application lock identities",
+      "Local links, official source claims, approval and security boundaries"
+    ],
+    "status": "NO_BLOCKING_DOCUMENTATION_FINDINGS"
+  },
+  "machine_candidate": {
+    "accelerator": "tcg",
+    "cpu": "qemu64-v1",
+    "cpu_support_and_abi_tested": false,
+    "devices_and_features_runtime_verified": false,
+    "firmware_candidate": "seabios1.16.3-2:/usr/share/seabios/bios-256k.bin",
+    "firmware_payload_sha256": null,
+    "memory_mib": 4096,
+    "network_backends": [],
+    "operator_approved": false,
+    "qemu_10_linux_alternative": "pc-q35-10.0; must confirm against selected Debian binary",
+    "qemu_11_route": "pc-q35-11.1",
+    "risk": "Published CPU model baseline is not a guarantee of guest startup, TCG compatibility or performance.",
+    "rom_load_inventory": null,
+    "scratch_gib": 16,
+    "vcpu": 2
+  },
+  "macos_binary_candidate": {
+    "artifact_url": "https://ghcr.io/v2/homebrew/core/qemu/blobs/sha256:633b1cb3f1fac3e73e0dc7b686284c634a8344c1235f04e0d84d9c5727e221a0",
+    "bottle_rebuild_candidate": 0,
+    "bottle_tag_candidate": "arm64_golden_gate",
+    "dependency_names": [
+      "capstone",
+      "dtc",
+      "glib",
+      "gnutls",
+      "jpeg-turbo",
+      "libpng",
+      "libslirp",
+      "libssh",
+      "libusb",
+      "lzo",
+      "ncurses",
+      "pixman",
+      "snappy",
+      "vde",
+      "zstd"
+    ],
+    "expected_bytes": null,
+    "expected_sha256_published": "633b1cb3f1fac3e73e0dc7b686284c634a8344c1235f04e0d84d9c5727e221a0",
+    "formula_at_claimed_revision_fetched": false,
+    "formula_git_head_claim": "4fae0d734eb10303bcc1580a45a1ebd027e3aeda",
+    "formula_sha256_claim": "cf13837c606d354c07b761b2fce72d20abdf78a465a583cc67e481598fd32834",
+    "host_observation": "macOS27.0.1 arm64; deployment-target/SDK compatibility not tested",
+    "locally_verified_sha256": null,
+    "operator_trust_root_approved": false,
+    "packager": "Homebrew; separate trust decision from QEMU upstream",
+    "packager_attestation_verified": false,
+    "status": "PACKAGER_METADATA_CLAIM_BINARY_NOT_ACQUIRED",
+    "transitive_dependency_artifact_lock": null,
+    "upstream_source_signature_covers_binary": false,
+    "verification_procedure": "homebrew-binary",
+    "version_candidate": "11.1.3"
+  },
+  "next_gate": {
+    "approved": false,
+    "name": "A0.2_METADATA_AND_TRUST_ROOT_ACQUISITION_ONLY",
+    "scope": "Review route-specific public key/signature/checksum/formula metadata allowlist and trust policy before any artifact transfer. No payload acquisition, install, build or boot under this proposed first batch."
+  },
+  "node_candidates": [
+    {
+      "architecture": "linux-x64-glibc",
+      "artifact_url": "https://nodejs.org/dist/v22.23.5/node-v22.23.5-linux-x64.tar.xz",
+      "expected_sha256_published": "cdeb8670a0c81f51b4dc4ac61919f9b1ad917b304bf8221eb939570663d240f8",
+      "locally_verified_sha256": null,
+      "purpose": "application-runtime",
+      "status": "OFFICIAL_RELEASE_PAGE_CLAIM_NOT_LOCALLY_VERIFIED",
+      "verification_procedure": "node-release",
+      "version": "22.23.5"
+    },
+    {
+      "architecture": "headers",
+      "artifact_url": "https://nodejs.org/dist/v22.23.5/node-v22.23.5-headers.tar.xz",
+      "expected_sha256_published": "ca152fdc8599c56eb2d1c44c58f5abf6dc97a69cddf94edcface9f727f608e1d",
+      "locally_verified_sha256": null,
+      "purpose": "matching-native-build-headers",
+      "status": "OFFICIAL_RELEASE_PAGE_CLAIM_NOT_LOCALLY_VERIFIED",
+      "verification_procedure": "node-release",
+      "version": "22.23.5"
+    }
+  ],
+  "node_trust": {
+    "actual_signer": null,
+    "basis": "Official releaser list and named release author; actual signature not verified.",
+    "checksums_url": "https://nodejs.org/dist/v22.23.5/SHASUMS256.txt.asc",
+    "keyring_revision": null,
+    "operator_trust_approved": false,
+    "primary_fingerprint_candidate": "5BE8A3F6C8A5C01D106C0AD820B1A390B168D356",
+    "release_key_reference": "https://github.com/nodejs/release-keys"
+  },
+  "os_input_lock_sha256": "c0899bc0ec90ab0f5eeeb5b9104f564435f0dc134306cea86b908f25ddb2e9ac",
+  "pnpm": {
+    "application_lock_sha256": "aef3a6c5861aff7bc7e6650d1fb0fd13f767912c55579ad9b71b67011452b5e4",
+    "artifact_url": null,
+    "basis": "package.json packageManager and official pnpm GitHub release",
+    "expected_integrity": null,
+    "metadata_fetch_status": "UNAVAILABLE_IN_RESEARCH_TOOL",
+    "metadata_url": "https://registry.npmjs.org/pnpm/9.15.0",
+    "registry_key_or_provenance_root": null,
+    "status": "BLOCKED_REGISTRY_IDENTITY_AND_ARTIFACT_INTEGRITY_UNRESOLVED",
+    "verification_procedure": "BLOCKED_PNPM_REGISTRY_TRUST_AND_INTEGRITY",
+    "version_candidate": "9.15.0"
+  },
+  "preserved_a0_file_sha256": {
+    "docs/evidence/phase-3b3e-b2/a0-assembly-manifest.json": "bdfa6509df32c39563baf3967f4748ecc26b2f026834e2ae6b586c7f2a7035f9",
+    "docs/evidence/phase-3b3e-b2/a0-package-order.json": "995c075596223d42e7f279c77088259ae34d71d50245762735f242f574ee6ab6",
+    "docs/phase-3b3e-b2-a0-assembly-recipe.md": "acd8f76e59f006d0943c1fb770d232516bb04f51d37a61357ffbe376d0036412",
+    "docs/phase-3b3e-b2-architecture-decisions.md": "5197dc6b0b8b86667082b4d82833fbc286a789a21967458e7a158bdef0106fb2",
+    "docs/phase-3b3e-b2-runtime-assembly-plan.md": "b020c24249161c5c90d1e3f00c443cdb66174c0eff0d7a349d6397f5d4c9b05c"
+  },
+  "proposed_batches": [
+    {
+      "acceptance": "Operator first accepts fingerprint-bootstrap/verifier/packager trust policy. Retrieved key fingerprints and metadata revisions must match reviewed candidates; reject drift. Detached QEMU signature cannot be verified against source without later source acquisition.",
+      "approved": false,
+      "attempts_per_item": 1,
+      "batch": "A0.2",
+      "connect_timeout_seconds": 10,
+      "items": [
+        {
+          "expected_primary_fingerprint_candidate": "CEACC9E15534EBABB82D3FA03353C9CEF108B584",
+          "purpose": "QEMU public signing key",
+          "url": "https://keys.openpgp.org/vks/v1/by-fingerprint/CEACC9E15534EBABB82D3FA03353C9CEF108B584"
+        },
+        {
+          "expected_primary_fingerprint_candidate": null,
+          "purpose": "QEMU source detached signature",
+          "url": "https://download.qemu.org/qemu-11.1.3.tar.xz.sig"
+        },
+        {
+          "expected_primary_fingerprint_candidate": "5BE8A3F6C8A5C01D106C0AD820B1A390B168D356",
+          "purpose": "Node candidate public signing key",
+          "url": "https://keys.openpgp.org/vks/v1/by-fingerprint/5BE8A3F6C8A5C01D106C0AD820B1A390B168D356"
+        },
+        {
+          "expected_primary_fingerprint_candidate": null,
+          "purpose": "Node signed checksums",
+          "url": "https://nodejs.org/dist/v22.23.5/SHASUMS256.txt.asc"
+        },
+        {
+          "expected_primary_fingerprint_candidate": null,
+          "purpose": "Homebrew formula/bottle metadata",
+          "url": "https://formulae.brew.sh/api/formula/qemu.json"
+        },
+        {
+          "expected_primary_fingerprint_candidate": null,
+          "purpose": "Homebrew claimed immutable formula",
+          "url": "https://raw.githubusercontent.com/Homebrew/homebrew-core/4fae0d734eb10303bcc1580a45a1ebd027e3aeda/Formula/q/qemu.rb"
+        }
+      ],
+      "kind": "PUBLIC_TRUST_AND_RELEASE_METADATA_ONLY",
+      "maximum_bytes_per_response": 2097152,
+      "maximum_total_bytes": 12582912,
+      "redirect_policy": "HTTPS and same origin only; any new origin requires operator review.",
+      "transfer_timeout_seconds": 60
+    },
+    {
+      "approved": false,
+      "batch": "LATER_TOOLCHAIN_PAYLOADS",
+      "exact_payload_allowlist_complete": false,
+      "kind": "ROUTE_SPECIFIC_ARTIFACTS_AFTER_METADATA_REVIEW",
+      "requirements": [
+        "Choose one host route; complete transitive dependency lock and measured binary sizes.",
+        "Resolve authenticated builder/media handoff and exact firmware payload hash.",
+        "Refresh signed metadata if required; re-resolve all selected build/fixture dependencies.",
+        "Produce separate bounded URL/size/hash/redirect manifest for approval."
+      ]
+    },
+    {
+      "approved": false,
+      "batch": "A1_AND_LATER",
+      "kind": "EXECUTION_NOT_ACQUISITION",
+      "requirements": [
+        "Complete authenticated toolchain, builder and boot locks.",
+        "Applicable D1-D4 approvals and separate assembly/guest privilege/VM-startup approvals."
+      ]
+    }
+  ],
+  "research_date": "2026-11-16",
+  "research_fetch_gaps": [
+    {
+      "status": "UNAVAILABLE_IN_RESEARCH_TOOL; NO_ARTIFACT_ACQUIRED",
+      "url": "https://gitlab.com/qemu-project/qemu/-/blob/v11.1.3/pc-bios/README"
+    },
+    {
+      "status": "UNAVAILABLE_IN_RESEARCH_TOOL; NO_ARTIFACT_ACQUIRED",
+      "url": "https://gitlab.com/qemu-project/qemu/-/blob/v11.1.3/hw/i386/pc_q35.c"
+    },
+    {
+      "status": "UNAVAILABLE_IN_RESEARCH_TOOL; NO_ARTIFACT_ACQUIRED",
+      "url": "https://raw.githubusercontent.com/Homebrew/homebrew-core/4fae0d734eb10303bcc1580a45a1ebd027e3aeda/Formula/q/qemu.rb"
+    },
+    {
+      "status": "UNAVAILABLE_IN_RESEARCH_TOOL; NO_ARTIFACT_ACQUIRED",
+      "url": "https://registry.npmjs.org/pnpm/9.15.0"
+    },
+    {
+      "status": "UNAVAILABLE_IN_RESEARCH_TOOL; NO_ARTIFACT_ACQUIRED",
+      "url": "https://nodejs.org/download/release/v22.23.5/"
+    }
+  ],
+  "research_sources": [
+    {
+      "classification": "OFFICIAL_UPSTREAM_PAGE_CLAIM",
+      "id": "Q1",
+      "observation": "Stable11.1.3 and published source-signing primary fingerprint; no source artifact verified.",
+      "url": "https://www.qemu.org/download/"
+    },
+    {
+      "classification": "OFFICIAL_UPSTREAM_DIRECTORY_CLAIM",
+      "id": "Q2",
+      "observation": "Lists source141819712 bytes and detached signature310 bytes.",
+      "url": "https://download.qemu.org/"
+    },
+    {
+      "classification": "OFFICIAL_PROJECT_SOURCE_TEXT_CLAIM",
+      "id": "Q3",
+      "observation": "Defines Q35 machine11.1; viewed source text not an authenticated release archive.",
+      "url": "https://raw.githubusercontent.com/qemu/qemu/v11.1.3/hw/i386/pc_q35.c"
+    },
+    {
+      "classification": "OFFICIAL_DOCUMENTATION_CLAIM",
+      "id": "Q4",
+      "observation": "qemu64-v1 listed as baseline CPU; master docs not pinned binary behavior.",
+      "url": "https://www.qemu.org/docs/master/system/qemu-cpu-models.html"
+    },
+    {
+      "classification": "OFFICIAL_DOCUMENTATION_CLAIM",
+      "id": "Q5",
+      "observation": "System emulation/TCG and machine-specific option caveats.",
+      "url": "https://www.qemu.org/docs/master/system/introduction.html"
+    },
+    {
+      "classification": "OFFICIAL_PROJECT_DOCUMENTATION_CLAIM",
+      "id": "Q6",
+      "observation": "Documents firmware families and PXE ROMs; complete loaded-file lock still missing.",
+      "url": "https://raw.githubusercontent.com/qemu/qemu/v11.1.3/pc-bios/README"
+    },
+    {
+      "classification": "OFFICIAL_PACKAGER_METADATA_CLAIM",
+      "id": "H1",
+      "observation": "Bottle/source hashes and formula revision are published claims, not independent binary or attestation verification.",
+      "url": "https://formulae.brew.sh/api/formula/qemu.json"
+    },
+    {
+      "classification": "OFFICIAL_PACKAGER_SOURCE_CLAIM",
+      "id": "H2",
+      "observation": "Source recipe includes network/sharing features; HEAD mutable; pinned-revision fetch failed.",
+      "url": "https://raw.githubusercontent.com/Homebrew/homebrew-core/HEAD/Formula/q/qemu.rb"
+    },
+    {
+      "classification": "OFFICIAL_PACKAGER_PAGE_CLAIM",
+      "id": "H3",
+      "observation": "Apple Silicon bottle tags and dependency families.",
+      "url": "https://formulae.brew.sh/formula/qemu"
+    },
+    {
+      "classification": "OFFICIAL_DISTRIBUTOR_DOCUMENTATION",
+      "id": "B1",
+      "observation": "Apt bootstrap, default mirrors and automatic modes require explicit offline configuration.",
+      "url": "https://manpages.debian.org/trixie/mmdebstrap/mmdebstrap.1.en.html"
+    },
+    {
+      "classification": "OFFICIAL_DISTRIBUTOR_DOCUMENTATION",
+      "id": "B2",
+      "observation": "Default/minbase include additional package sets; not exact101 scope.",
+      "url": "https://manpages.debian.org/trixie/debootstrap/debootstrap.8.en.html"
+    },
+    {
+      "classification": "OFFICIAL_DISTRIBUTOR_DOCUMENTATION",
+      "id": "B3",
+      "observation": "Filesystem parameters depend on tool configuration unless pinned.",
+      "url": "https://manpages.debian.org/trixie/e2fsprogs/mke2fs.8.en.html"
+    },
+    {
+      "classification": "OFFICIAL_DISTRIBUTOR_DOCUMENTATION",
+      "id": "B4",
+      "observation": "Specific kernel version/modules and SOURCE_DATE_EPOCH are relevant; generator can execute files.",
+      "url": "https://manpages.debian.org/trixie/initramfs-tools-core/mkinitramfs.8.en.html"
+    },
+    {
+      "classification": "OFFICIAL_DISTRIBUTOR_PAGE_CLAIM",
+      "id": "F1",
+      "observation": "Lists bios-256k.bin; payload leaf hash not yet authenticated.",
+      "url": "https://packages.debian.org/trixie/all/seabios/filelist"
+    },
+    {
+      "classification": "OFFICIAL_UPSTREAM_PAGE_CLAIM",
+      "id": "N1",
+      "observation": "Security release, binary/header URLs and published checksums; signature block not cryptographically verified.",
+      "url": "https://nodejs.org/en/blog/release/v22.23.5"
+    },
+    {
+      "classification": "OFFICIAL_PROJECT_DOCUMENTATION_CLAIM",
+      "id": "N2",
+      "observation": "Signed checksum procedure and primary fingerprint candidates.",
+      "url": "https://github.com/nodejs/node#verifying-binaries"
+    },
+    {
+      "classification": "OFFICIAL_PROJECT_KEY_REFERENCE",
+      "id": "N3",
+      "observation": "No key material acquired or keyring revision accepted.",
+      "url": "https://github.com/nodejs/release-keys"
+    },
+    {
+      "classification": "OFFICIAL_PROJECT_DOCUMENTATION_CLAIM",
+      "id": "N4",
+      "observation": "Architecture/toolchain constraints; no build or ABI compatibility proven.",
+      "url": "https://raw.githubusercontent.com/nodejs/node/v22.23.5/BUILDING.md"
+    },
+    {
+      "classification": "OFFICIAL_PROJECT_RELEASE_CLAIM",
+      "id": "P1",
+      "observation": "Confirms version identity, not package hash/provenance.",
+      "url": "https://github.com/pnpm/pnpm/releases/tag/v9.15.0"
+    },
+    {
+      "classification": "KEY_DISTRIBUTION_API_DOCUMENTATION",
+      "id": "K1",
+      "observation": "By-full-fingerprint endpoint; keyserver transport is not trust approval.",
+      "url": "https://keys.openpgp.org/about/api/"
+    }
+  ],
+  "schema": "flowforge-b2-a01-acquisition-proposal-v1",
+  "status": "RESEARCH_ONLY_NOT_AN_APPROVED_OR_COMPLETE_ACQUISITION_LOCK",
+  "unresolved": [
+    {
+      "artifact_url": null,
+      "candidate_version": null,
+      "expected_sha256": null,
+      "item": "Host media-builder or alternative offline-input handoff",
+      "status": "BLOCKED"
+    },
+    {
+      "artifact_url": null,
+      "candidate_version": null,
+      "expected_sha256": null,
+      "item": "Complete builder seed boot-file inventory and offline installer inputs",
+      "status": "BLOCKED"
+    },
+    {
+      "artifact_url": null,
+      "candidate_version": null,
+      "expected_sha256": null,
+      "item": "Project-native peer adapter and build-system selection",
+      "status": "BLOCKED"
+    },
+    {
+      "artifact_url": null,
+      "candidate_version": null,
+      "expected_sha256": null,
+      "item": "Full Homebrew transitive binary/library/firmware provenance",
+      "status": "BLOCKED"
+    },
+    {
+      "artifact_url": null,
+      "candidate_version": null,
+      "expected_sha256": null,
+      "item": "All selected Debian build/fixture dependencies and exact bootstrap recipe",
+      "status": "BLOCKED"
+    },
+    {
+      "artifact_url": null,
+      "candidate_version": null,
+      "expected_sha256": null,
+      "item": "All application/native build artifacts including install-script downloads",
+      "status": "BLOCKED"
+    }
+  ],
+  "upstream_qemu_source": {
+    "actual_signer": null,
+    "architecture": "source; later build a macOS arm64 host executable targeting x86_64-softmmu",
+    "artifact_url": "https://download.qemu.org/qemu-11.1.3.tar.xz",
+    "build_dependency_lock": null,
+    "expected_primary_fingerprint_candidate": "CEACC9E15534EBABB82D3FA03353C9CEF108B584",
+    "expected_sha256_published_by_homebrew": "5a8289c7940dc77d3873c81a6c29ba3afe1446fc9d36e77fa1658cdbecb84b22",
+    "fingerprint_independently_authenticated": false,
+    "key_artifact_url": "https://keys.openpgp.org/vks/v1/by-fingerprint/CEACC9E15534EBABB82D3FA03353C9CEF108B584",
+    "locally_verified_sha256": null,
+    "published_bytes": 141819712,
+    "published_signature_bytes": 310,
+    "risk": "Upstream source signature does not authenticate a packager bottle or locally built executable.",
+    "signature_url": "https://download.qemu.org/qemu-11.1.3.tar.xz.sig",
+    "signature_url_basis": "Official QEMU download-page signature link; not fetched.",
+    "status": "OFFICIAL_PAGE_CLAIM_NOT_LOCALLY_VERIFIED",
+    "verification_procedure": "qemu-source",
+    "version_candidate": "11.1.3"
+  }
+}

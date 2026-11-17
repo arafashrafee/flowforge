@@ -108,6 +108,13 @@ binding, path replacement and FD ownership are required acceptance tests, not
 properties already supplied by Node. Same-identity code compromise and privileged
 host compromise remain outside peer-authentication protection.
 
+The [A0 D2 gate](phase-3b3e-b2-a0-assembly-recipe.md#5-d2-cross-uid-identity-remains-a-blocking-design-question)
+records an unresolved binding issue: cross-UID namespace inspection is subject to
+ptrace access checks. Specify stable peer-pidfd/roster/cgroup/netns validation
+under final unprivileged identities before implementation; neither extra adapter
+privileges nor numeric PID matching resolves this by assumption. No D2 approval
+or working binding mechanism is asserted.
+
 Alternative: mTLS over Unix streams avoids native peer-credential integration
 but adds CA/key/rotation scope and authenticates key possession rather than kernel
 process identity. File permissions alone lack the requested process check. The

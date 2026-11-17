@@ -1,0 +1,1173 @@
+{
+  "algorithm": "Tarjan SCC over selected Depends/Pre-Depends witnesses; dependency components first in deterministic ready rounds; lexicographic component/member ordering. Members within a cycle have no asserted linear configuration order.",
+  "bootstrap_installability_verified": false,
+  "groups": [
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "debconf"
+      ],
+      "sequence": 1
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "gcc-14-base"
+      ],
+      "sequence": 2
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "init-system-helpers"
+      ],
+      "sequence": 3
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "libaudit-common"
+      ],
+      "sequence": 4
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "libklibc"
+      ],
+      "sequence": 5
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "libtirpc-common"
+      ],
+      "sequence": 6
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "ncurses-base"
+      ],
+      "sequence": 7
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "klibc-utils"
+      ],
+      "sequence": 8
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": true,
+      "packages": [
+        "libc6",
+        "libgcc-s1"
+      ],
+      "sequence": 9
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "linux-base"
+      ],
+      "sequence": 10
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "cpio"
+      ],
+      "sequence": 11
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "debianutils"
+      ],
+      "sequence": 12
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "diffutils"
+      ],
+      "sequence": 13
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "gzip"
+      ],
+      "sequence": 14
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "hostname"
+      ],
+      "sequence": 15
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "initramfs-tools-bin"
+      ],
+      "sequence": 16
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "libacl1"
+      ],
+      "sequence": 17
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "libapparmor1"
+      ],
+      "sequence": 18
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "libattr1"
+      ],
+      "sequence": 19
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "libblkid1"
+      ],
+      "sequence": 20
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "libbz2-1.0"
+      ],
+      "sequence": 21
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "libc-bin"
+      ],
+      "sequence": 22
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "libcap-ng0"
+      ],
+      "sequence": 23
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "libcap2"
+      ],
+      "sequence": 24
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "libcom-err2"
+      ],
+      "sequence": 25
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "libcrypt1"
+      ],
+      "sequence": 26
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "libdb5.3t64"
+      ],
+      "sequence": 27
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "libdebconfclient0"
+      ],
+      "sequence": 28
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "libgmp10"
+      ],
+      "sequence": 29
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "libjansson4"
+      ],
+      "sequence": 30
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "libkeyutils1"
+      ],
+      "sequence": 31
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "libkrb5support0"
+      ],
+      "sequence": 32
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "liblzma5"
+      ],
+      "sequence": 33
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "libmd0"
+      ],
+      "sequence": 34
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "libmnl0"
+      ],
+      "sequence": 35
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "libpcre2-8-0"
+      ],
+      "sequence": 36
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "libseccomp2"
+      ],
+      "sequence": 37
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "libsmartcols1"
+      ],
+      "sequence": 38
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "libsqlite3-0"
+      ],
+      "sequence": 39
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "libtinfo6"
+      ],
+      "sequence": 40
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "libuuid1"
+      ],
+      "sequence": 41
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "libxtables12"
+      ],
+      "sequence": 42
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "libzstd1"
+      ],
+      "sequence": 43
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "logsave"
+      ],
+      "sequence": 44
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "mawk"
+      ],
+      "sequence": 45
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "sysvinit-utils"
+      ],
+      "sequence": 46
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "zlib1g"
+      ],
+      "sequence": 47
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "base-files"
+      ],
+      "sequence": 48
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "dash"
+      ],
+      "sequence": 49
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "grep"
+      ],
+      "sequence": 50
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "libaudit1"
+      ],
+      "sequence": 51
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "libbsd0"
+      ],
+      "sequence": 52
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "libcap2-bin"
+      ],
+      "sequence": 53
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "libelf1t64"
+      ],
+      "sequence": 54
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "libk5crypto3"
+      ],
+      "sequence": 55
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "liblastlog2-2"
+      ],
+      "sequence": 56
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "libnftnl11"
+      ],
+      "sequence": 57
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "libselinux1"
+      ],
+      "sequence": 58
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": true,
+      "packages": [
+        "libssl3t64",
+        "openssl-provider-legacy"
+      ],
+      "sequence": 59
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "libsystemd0"
+      ],
+      "sequence": 60
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "libudev1"
+      ],
+      "sequence": 61
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "ncurses-bin"
+      ],
+      "sequence": 62
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "perl-base"
+      ],
+      "sequence": 63
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "base-passwd"
+      ],
+      "sequence": 64
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "bash"
+      ],
+      "sequence": 65
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "bpftool"
+      ],
+      "sequence": 66
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "bsdutils"
+      ],
+      "sequence": 67
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "coreutils"
+      ],
+      "sequence": 68
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "findutils"
+      ],
+      "sequence": 69
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "libbpf1"
+      ],
+      "sequence": 70
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "libedit2"
+      ],
+      "sequence": 71
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "libkmod2"
+      ],
+      "sequence": 72
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "libkrb5-3"
+      ],
+      "sequence": 73
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "libmount1"
+      ],
+      "sequence": 74
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "libnftables1"
+      ],
+      "sequence": 75
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "libpam0g"
+      ],
+      "sequence": 76
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "openssl"
+      ],
+      "sequence": 77
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "sed"
+      ],
+      "sequence": 78
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "tar"
+      ],
+      "sequence": 79
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "ca-certificates"
+      ],
+      "sequence": 80
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "dpkg"
+      ],
+      "sequence": 81
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "dracut-install"
+      ],
+      "sequence": 82
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "kmod"
+      ],
+      "sequence": 83
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "libgssapi-krb5-2"
+      ],
+      "sequence": 84
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "libpam-modules-bin"
+      ],
+      "sequence": 85
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "libsystemd-shared"
+      ],
+      "sequence": 86
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "mount"
+      ],
+      "sequence": 87
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "nftables"
+      ],
+      "sequence": 88
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "libpam-modules"
+      ],
+      "sequence": 89
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "libtirpc3t64"
+      ],
+      "sequence": 90
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "systemd"
+      ],
+      "sequence": 91
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "iproute2"
+      ],
+      "sequence": 92
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "libpam-runtime"
+      ],
+      "sequence": 93
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "systemd-sysv"
+      ],
+      "sequence": 94
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "udev"
+      ],
+      "sequence": 95
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "initramfs-tools-core"
+      ],
+      "sequence": 96
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "util-linux"
+      ],
+      "sequence": 97
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "initramfs-tools"
+      ],
+      "sequence": 98
+    },
+    {
+      "execution_approved": false,
+      "normal_dependency_cycle": false,
+      "packages": [
+        "linux-image-6.12.117+deb13-amd64"
+      ],
+      "sequence": 99
+    }
+  ],
+  "limits": [
+    "Essential bootstrap and maintainer scripts remain untested.",
+    "Pre-Depends providers must be configured before dependent unpack; Depends cycles require a reviewed bootstrap procedure.",
+    "No force flags, implicit packages or automatic network resolution."
+  ],
+  "package_count": 101,
+  "pre_depends_constraints": [
+    {
+      "configure_before_unpack": "mawk",
+      "dependent": "base-files",
+      "group_number": 0
+    },
+    {
+      "configure_before_unpack": "libc6",
+      "dependent": "bash",
+      "group_number": 0
+    },
+    {
+      "configure_before_unpack": "libtinfo6",
+      "dependent": "bash",
+      "group_number": 1
+    },
+    {
+      "configure_before_unpack": "libc6",
+      "dependent": "bsdutils",
+      "group_number": 0
+    },
+    {
+      "configure_before_unpack": "libsystemd0",
+      "dependent": "bsdutils",
+      "group_number": 1
+    },
+    {
+      "configure_before_unpack": "libacl1",
+      "dependent": "coreutils",
+      "group_number": 0
+    },
+    {
+      "configure_before_unpack": "libattr1",
+      "dependent": "coreutils",
+      "group_number": 1
+    },
+    {
+      "configure_before_unpack": "libc6",
+      "dependent": "coreutils",
+      "group_number": 2
+    },
+    {
+      "configure_before_unpack": "libcap2",
+      "dependent": "coreutils",
+      "group_number": 3
+    },
+    {
+      "configure_before_unpack": "libgmp10",
+      "dependent": "coreutils",
+      "group_number": 4
+    },
+    {
+      "configure_before_unpack": "libselinux1",
+      "dependent": "coreutils",
+      "group_number": 5
+    },
+    {
+      "configure_before_unpack": "libssl3t64",
+      "dependent": "coreutils",
+      "group_number": 6
+    },
+    {
+      "configure_before_unpack": "libsystemd0",
+      "dependent": "coreutils",
+      "group_number": 7
+    },
+    {
+      "configure_before_unpack": "libc6",
+      "dependent": "dash",
+      "group_number": 0
+    },
+    {
+      "configure_before_unpack": "libc6",
+      "dependent": "debianutils",
+      "group_number": 0
+    },
+    {
+      "configure_before_unpack": "libc6",
+      "dependent": "diffutils",
+      "group_number": 0
+    },
+    {
+      "configure_before_unpack": "libbz2-1.0",
+      "dependent": "dpkg",
+      "group_number": 0
+    },
+    {
+      "configure_before_unpack": "libc6",
+      "dependent": "dpkg",
+      "group_number": 1
+    },
+    {
+      "configure_before_unpack": "liblzma5",
+      "dependent": "dpkg",
+      "group_number": 2
+    },
+    {
+      "configure_before_unpack": "libmd0",
+      "dependent": "dpkg",
+      "group_number": 3
+    },
+    {
+      "configure_before_unpack": "libselinux1",
+      "dependent": "dpkg",
+      "group_number": 4
+    },
+    {
+      "configure_before_unpack": "libzstd1",
+      "dependent": "dpkg",
+      "group_number": 5
+    },
+    {
+      "configure_before_unpack": "zlib1g",
+      "dependent": "dpkg",
+      "group_number": 6
+    },
+    {
+      "configure_before_unpack": "libc6",
+      "dependent": "findutils",
+      "group_number": 0
+    },
+    {
+      "configure_before_unpack": "libselinux1",
+      "dependent": "findutils",
+      "group_number": 1
+    },
+    {
+      "configure_before_unpack": "libc6",
+      "dependent": "grep",
+      "group_number": 0
+    },
+    {
+      "configure_before_unpack": "libpcre2-8-0",
+      "dependent": "grep",
+      "group_number": 1
+    },
+    {
+      "configure_before_unpack": "libc6",
+      "dependent": "gzip",
+      "group_number": 0
+    },
+    {
+      "configure_before_unpack": "libc6",
+      "dependent": "hostname",
+      "group_number": 0
+    },
+    {
+      "configure_before_unpack": "libaudit1",
+      "dependent": "libpam-modules",
+      "group_number": 0
+    },
+    {
+      "configure_before_unpack": "libc6",
+      "dependent": "libpam-modules",
+      "group_number": 1
+    },
+    {
+      "configure_before_unpack": "libcrypt1",
+      "dependent": "libpam-modules",
+      "group_number": 2
+    },
+    {
+      "configure_before_unpack": "libdb5.3t64",
+      "dependent": "libpam-modules",
+      "group_number": 3
+    },
+    {
+      "configure_before_unpack": "libpam0g",
+      "dependent": "libpam-modules",
+      "group_number": 4
+    },
+    {
+      "configure_before_unpack": "libselinux1",
+      "dependent": "libpam-modules",
+      "group_number": 5
+    },
+    {
+      "configure_before_unpack": "libsystemd0",
+      "dependent": "libpam-modules",
+      "group_number": 6
+    },
+    {
+      "configure_before_unpack": "debconf",
+      "dependent": "libpam-modules",
+      "group_number": 7
+    },
+    {
+      "configure_before_unpack": "libpam-modules-bin",
+      "dependent": "libpam-modules",
+      "group_number": 8
+    },
+    {
+      "configure_before_unpack": "linux-base",
+      "dependent": "linux-image-6.12.117+deb13-amd64",
+      "group_number": 0
+    },
+    {
+      "configure_before_unpack": "libblkid1",
+      "dependent": "mount",
+      "group_number": 0
+    },
+    {
+      "configure_before_unpack": "libc6",
+      "dependent": "mount",
+      "group_number": 1
+    },
+    {
+      "configure_before_unpack": "libmount1",
+      "dependent": "mount",
+      "group_number": 2
+    },
+    {
+      "configure_before_unpack": "libselinux1",
+      "dependent": "mount",
+      "group_number": 3
+    },
+    {
+      "configure_before_unpack": "libsmartcols1",
+      "dependent": "mount",
+      "group_number": 4
+    },
+    {
+      "configure_before_unpack": "libc6",
+      "dependent": "ncurses-bin",
+      "group_number": 0
+    },
+    {
+      "configure_before_unpack": "libtinfo6",
+      "dependent": "ncurses-bin",
+      "group_number": 1
+    },
+    {
+      "configure_before_unpack": "libc6",
+      "dependent": "perl-base",
+      "group_number": 0
+    },
+    {
+      "configure_before_unpack": "libcrypt1",
+      "dependent": "perl-base",
+      "group_number": 1
+    },
+    {
+      "configure_before_unpack": "libacl1",
+      "dependent": "sed",
+      "group_number": 0
+    },
+    {
+      "configure_before_unpack": "libc6",
+      "dependent": "sed",
+      "group_number": 1
+    },
+    {
+      "configure_before_unpack": "libselinux1",
+      "dependent": "sed",
+      "group_number": 2
+    },
+    {
+      "configure_before_unpack": "libc6",
+      "dependent": "systemd",
+      "group_number": 0
+    },
+    {
+      "configure_before_unpack": "libsystemd-shared",
+      "dependent": "systemd",
+      "group_number": 1
+    },
+    {
+      "configure_before_unpack": "systemd",
+      "dependent": "systemd-sysv",
+      "group_number": 0
+    },
+    {
+      "configure_before_unpack": "libacl1",
+      "dependent": "tar",
+      "group_number": 0
+    },
+    {
+      "configure_before_unpack": "libc6",
+      "dependent": "tar",
+      "group_number": 1
+    },
+    {
+      "configure_before_unpack": "libselinux1",
+      "dependent": "tar",
+      "group_number": 2
+    },
+    {
+      "configure_before_unpack": "libpam-modules",
+      "dependent": "util-linux",
+      "group_number": 0
+    },
+    {
+      "configure_before_unpack": "libpam-runtime",
+      "dependent": "util-linux",
+      "group_number": 1
+    },
+    {
+      "configure_before_unpack": "libblkid1",
+      "dependent": "util-linux",
+      "group_number": 2
+    },
+    {
+      "configure_before_unpack": "libc6",
+      "dependent": "util-linux",
+      "group_number": 3
+    },
+    {
+      "configure_before_unpack": "libcap-ng0",
+      "dependent": "util-linux",
+      "group_number": 4
+    },
+    {
+      "configure_before_unpack": "libcrypt1",
+      "dependent": "util-linux",
+      "group_number": 5
+    },
+    {
+      "configure_before_unpack": "liblastlog2-2",
+      "dependent": "util-linux",
+      "group_number": 6
+    },
+    {
+      "configure_before_unpack": "libmount1",
+      "dependent": "util-linux",
+      "group_number": 7
+    },
+    {
+      "configure_before_unpack": "libpam0g",
+      "dependent": "util-linux",
+      "group_number": 8
+    },
+    {
+      "configure_before_unpack": "libselinux1",
+      "dependent": "util-linux",
+      "group_number": 9
+    },
+    {
+      "configure_before_unpack": "libsmartcols1",
+      "dependent": "util-linux",
+      "group_number": 10
+    },
+    {
+      "configure_before_unpack": "libsystemd0",
+      "dependent": "util-linux",
+      "group_number": 11
+    },
+    {
+      "configure_before_unpack": "libtinfo6",
+      "dependent": "util-linux",
+      "group_number": 12
+    },
+    {
+      "configure_before_unpack": "libudev1",
+      "dependent": "util-linux",
+      "group_number": 13
+    },
+    {
+      "configure_before_unpack": "libuuid1",
+      "dependent": "util-linux",
+      "group_number": 14
+    }
+  ],
+  "schema": "flowforge-b2-a0-package-order-v1",
+  "source_lock": "runtime-os-input.lock.json",
+  "source_lock_sha256": "c0899bc0ec90ab0f5eeeb5b9104f564435f0dc134306cea86b908f25ddb2e9ac",
+  "status": "STATIC_REVIEW_PLAN_NOT_AN_INSTALLER",
+  "witness_count": 256
+}

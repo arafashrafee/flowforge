@@ -1,0 +1,877 @@
+{
+  "authorization": {
+    "a0_documentation_and_read_only": true,
+    "a1_boot": false,
+    "d1_d4_approved": false,
+    "network_acquisition": false,
+    "package_execution": false
+  },
+  "available_authenticated_inputs": {
+    "architectures": {
+      "all": 10,
+      "amd64": 91
+    },
+    "boot_payloads": [
+      {
+        "bytes": 283598,
+        "package": "linux-image-6.12.117+deb13-amd64",
+        "package_sha256": "ca712d36790184f6ac125ce2b20ea4e2202ae6bb7817b7de268f1f0115ccda73",
+        "sha256": "a3d4ca3e2a1b8cd86ed458b9fd8887e0420f58c05f32d4f32197edd82323c037",
+        "status": "AUTHENTICATED_PACKAGE_PAYLOAD",
+        "tar_member": "./boot/config-6.12.117+deb13-amd64"
+      },
+      {
+        "bytes": 12171200,
+        "package": "linux-image-6.12.117+deb13-amd64",
+        "package_sha256": "ca712d36790184f6ac125ce2b20ea4e2202ae6bb7817b7de268f1f0115ccda73",
+        "sha256": "14159c607ad9762133db41e479dafecde1d6a5fe715a8d65d292a3262e4b6bed",
+        "status": "AUTHENTICATED_PACKAGE_PAYLOAD",
+        "tar_member": "./boot/vmlinuz-6.12.117+deb13-amd64"
+      }
+    ],
+    "iso": {
+      "algorithm": "sha512",
+      "bytes": 792723456,
+      "canonical_source_url": "https://cdimage.debian.org/debian-cd/13.7.0/amd64/iso-cd/debian-13.7.0-amd64-netinst.iso",
+      "checksum_signer_primary_fingerprint": "DF9B9C49EAA9298432589D76DA87E80D6294BE9B",
+      "digest": "ef04d0276850d70e4aaec0b55003628660e9631b26e35215a70ab3c8c707294a4b12731bc73c75a932902f703a7c278310ca99df28d6b36fb06d5618d8d0f678",
+      "effective_url": "https://saimei.ftp.acc.umu.se/debian-cd/13.7.0/amd64/iso-cd/debian-13.7.0-amd64-netinst.iso"
+    },
+    "package_bytes": 148020164,
+    "package_count": 101,
+    "repositories": [
+      {
+        "fields": {
+          "Codename": "trixie",
+          "Date": "Sat, 12 Sep 2026 07:55:41 UTC",
+          "Origin": "Debian",
+          "Suite": "stable"
+        },
+        "index_bytes": 9678380,
+        "index_sha256": "7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+        "release_input_sha256": "0584fba32e13e0ab8285fb16c27adea1ec03a73669c18702821094fd6ca86675",
+        "repository": "main",
+        "signatures": [
+          [
+            "4CB50190207B4758A3F73A796ED0E7B82643E131",
+            "2026-09-12",
+            "1789199778",
+            "0",
+            "4",
+            "0",
+            "1",
+            "8",
+            "01",
+            "B8B80B5B623EAB6AD8775C45B7C5D7D6350947F8"
+          ],
+          [
+            "B8E5F13176D2A7A75220028078DBA3BC47EF2265",
+            "2026-09-12",
+            "1789199779",
+            "0",
+            "4",
+            "0",
+            "1",
+            "8",
+            "01",
+            "04B54C3CDCA79751B16BC6B5225629DF75B188BD"
+          ],
+          [
+            "41587F7DB8C774BCCF131416762F67A0B2C39DE4",
+            "2026-09-12",
+            "1789199867",
+            "0",
+            "4",
+            "0",
+            "22",
+            "8",
+            "01",
+            "41587F7DB8C774BCCF131416762F67A0B2C39DE4"
+          ]
+        ]
+      },
+      {
+        "fields": {
+          "Codename": "trixie-security",
+          "Date": "Sun, 15 Nov 2026 22:18:18 UTC",
+          "Origin": "Debian",
+          "Suite": "stable-security",
+          "Valid-Until": "Sun, 22 Nov 2026 22:18:18 UTC"
+        },
+        "index_bytes": 304768,
+        "index_sha256": "18f2feb595a1459ac4f7c12b9a35e2e15aa52231efc73c364875509e0cbbcb46",
+        "release_input_sha256": "787ce8d47494fb7cc048bfb42bf46fa8672f3fb9dede9b02e4120a128bfcb732",
+        "repository": "security",
+        "signatures": [
+          [
+            "B0CAB9266E8C3929798B3EEEBDE6D2B9216EC7A8",
+            "2026-11-15",
+            "1794781099",
+            "0",
+            "4",
+            "0",
+            "1",
+            "8",
+            "01",
+            "05AB90340C0C5E797F44A8C8254CF3B5AEC0A8F0"
+          ],
+          [
+            "89C87ACEA5DD6B8E6A7068808E9F831205B4BA95",
+            "2026-11-15",
+            "1794781099",
+            "0",
+            "4",
+            "0",
+            "1",
+            "8",
+            "01",
+            "5E04A1E3223A19A20706E20F9904613D4CCE68C6"
+          ]
+        ]
+      }
+    ],
+    "signer_bootstrap": {
+      "method": "official HTTPS full fingerprint cross-check; no local web-of-trust/ultimate ownertrust grant",
+      "references": [
+        "https://www.debian.org/CD/verify",
+        "https://keyring.debian.org/",
+        "https://ftp-master.debian.org/keys.html",
+        "https://lists.debian.org/debian-devel-announce/2023/03/msg00001.html",
+        "https://lists.debian.org/debian-devel-announce/2025/04/msg00001.html"
+      ],
+      "status_file_sha256": {
+        "InRelease.verified.status": "29a654e93143f2d793fb23bfad6157b61aa28a202824fe54b28392bffc286b6e",
+        "cd-checksums.status": "66b79a82ce7fe7865d052d986fada8bc8b7ad678a773bbb626250bbaea1afe8b",
+        "security-InRelease.verified.status": "87b895797a6bfc10391eb334f9e8fc4cf272707bcf011fc199eb78820da1e716"
+      }
+    }
+  },
+  "baseline_commit": "c7e287ba74048cbdd264a87d62ca0780ca119f36",
+  "d2_gate": "UNRESOLVED_CROSS_UID_PIDFD_ROSTER_AND_NAMESPACE_BINDING",
+  "freshness": {
+    "main_valid_until": null,
+    "newer_security_currency_verified": false,
+    "security_valid_until": "2026-11-22T22:18:18Z"
+  },
+  "host_inventory": {
+    "architecture": "arm64",
+    "known_homebrew_paths_present": {
+      "/opt/homebrew/bin/qemu-img": false,
+      "/opt/homebrew/bin/qemu-system-x86_64": false,
+      "/opt/homebrew/bin/xorriso": false,
+      "/opt/homebrew/opt/qemu": false,
+      "/opt/homebrew/opt/xorriso": false
+    },
+    "limit": "Not found in these locations is not proof of absence elsewhere.",
+    "method": "PATH lookup and read-only existence checks; no candidate program invoked.",
+    "path_lookups": {
+      "debootstrap": null,
+      "mmdebstrap": null,
+      "qemu-img": null,
+      "qemu-system-x86_64": null,
+      "xorriso": null
+    }
+  },
+  "kernel_config_observations": {
+    "CONFIG_BLK_DEV_INITRD": "y",
+    "CONFIG_CGROUP_BPF": "y",
+    "CONFIG_DEVTMPFS": "y",
+    "CONFIG_EXT4_FS": "m",
+    "CONFIG_NF_TABLES": "m",
+    "CONFIG_RD_GZIP": "y",
+    "CONFIG_VETH": "m",
+    "CONFIG_VIRTIO": "y",
+    "CONFIG_VIRTIO_BLK": "m",
+    "CONFIG_VIRTIO_PCI": "y"
+  },
+  "kernel_enforcement_proven": false,
+  "local_integrity_recheck": {
+    "dependency_witness_correspondences": 256,
+    "downloads": 0,
+    "kernel_payload_and_config_sha256": true,
+    "package_hashes": 101,
+    "retained_evidence_file_hashes": 845,
+    "whole_iso_size_and_sha512": true
+  },
+  "locked_guest_tool_inputs": [
+    {
+      "architecture": "amd64",
+      "bytes": 1500792,
+      "control_sha256": "ddaf34e112764102b06b26de002afbece5573980fc791bea4bf7f93fdc6b2bcd",
+      "essential": true,
+      "execution_status": "NOT_INSTALLED_OR_EXECUTED; PACKAGE_INPUT_ONLY",
+      "index_sha256": "7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "index_stanza_sha256": "f82cf3e5c27dee94e92d4f3e1b2d7efcc00f26ade435c7ba718492dad40627b1",
+      "multi_arch": "foreign",
+      "name": "bash",
+      "relationships": {
+        "Breaks": "",
+        "Conflicts": "",
+        "Depends": "base-files (>= 2.1.12), debianutils (>= 5.6-0.1)",
+        "Pre-Depends": "libc6 (>= 2.38), libtinfo6 (>= 6)",
+        "Provides": "",
+        "Replaces": ""
+      },
+      "repository": "main",
+      "sha256": "2fd7b04f1b7caa29c4e683f5216e6af354a41e3cdcf6e75394d7cda680f9ab82",
+      "source_url": "https://deb.debian.org/debian/pool/main/b/bash/bash_5.2.37-2+b10_amd64.deb",
+      "version": "5.2.37-2+b10"
+    },
+    {
+      "architecture": "amd64",
+      "bytes": 3023556,
+      "control_sha256": "06d27f11497e62379a1a4fc599709da32a6b0684bf20b4bc63be36da9bc6aed0",
+      "essential": true,
+      "execution_status": "NOT_INSTALLED_OR_EXECUTED; PACKAGE_INPUT_ONLY",
+      "index_sha256": "7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "index_stanza_sha256": "daffbf04d32da2db985dc0065a6df311cd3eb464a9514186a829fead6d973c3f",
+      "multi_arch": "foreign",
+      "name": "coreutils",
+      "relationships": {
+        "Breaks": "",
+        "Conflicts": "",
+        "Depends": "",
+        "Pre-Depends": "libacl1 (>= 2.2.23), libattr1 (>= 1:2.4.48), libc6 (>= 2.38), libcap2 (>= 1:2.10), libgmp10 (>= 2:6.3.0+dfsg), libselinux1 (>= 3.1~), libssl3t64 (>= 3.0.0), libsystemd0 (>= 254)",
+        "Provides": "",
+        "Replaces": ""
+      },
+      "repository": "main",
+      "sha256": "1299ab6f9389a288eb2f5f3dd222c26cc777b9a2d5ecb6ee4cbd340cebcdada2",
+      "source_url": "https://deb.debian.org/debian/pool/main/c/coreutils/coreutils_9.7-3_amd64.deb",
+      "version": "9.7-3"
+    },
+    {
+      "architecture": "amd64",
+      "bytes": 700008,
+      "control_sha256": "0f51a48a306db145636d2552a169c22ca4b07bdad19bc848b0e8dec381523691",
+      "essential": true,
+      "execution_status": "NOT_INSTALLED_OR_EXECUTED; PACKAGE_INPUT_ONLY",
+      "index_sha256": "7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "index_stanza_sha256": "9497635252b76e14c1eb8db44f9880dc3fb38dd0605e227f5f229c81badb22eb",
+      "multi_arch": "foreign",
+      "name": "findutils",
+      "relationships": {
+        "Breaks": "binstats (<< 1.08-8.1), guilt (<< 0.36-0.2), libpython3.4-minimal (<< 3.4.4-2), libpython3.5-minimal (<< 3.5.1-3), lsat (<< 0.9.7.1-2.1), mc (<< 3:4.8.11-1), switchconf (<< 0.0.9-2.1)",
+        "Conflicts": "",
+        "Depends": "",
+        "Pre-Depends": "libc6 (>= 2.38), libselinux1 (>= 3.1~)",
+        "Provides": "",
+        "Replaces": ""
+      },
+      "repository": "main",
+      "sha256": "3edf02b016456b6a98cefdbab99c5ce6f829b786f63affe970badea221aecfc7",
+      "source_url": "https://deb.debian.org/debian/pool/main/f/findutils/findutils_4.10.0-3_amd64.deb",
+      "version": "4.10.0-3"
+    },
+    {
+      "architecture": "amd64",
+      "bytes": 330696,
+      "control_sha256": "a1a3807ce0b4d97d5f26520fc14d26cceb27f2ffa81b9a94178ada96d119e90f",
+      "essential": true,
+      "execution_status": "NOT_INSTALLED_OR_EXECUTED; PACKAGE_INPUT_ONLY",
+      "index_sha256": "7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "index_stanza_sha256": "fb9ee9f9f3276dad80b0b0ac72b54e9f2ca104547da21785c80852c71907ed5d",
+      "multi_arch": "foreign",
+      "name": "sed",
+      "relationships": {
+        "Breaks": "",
+        "Conflicts": "",
+        "Depends": "",
+        "Pre-Depends": "libacl1 (>= 2.2.23), libc6 (>= 2.38), libselinux1 (>= 3.1~)",
+        "Provides": "",
+        "Replaces": ""
+      },
+      "repository": "main",
+      "sha256": "7071270ed4f6adda55bc4f926347fb847bacaffbdee3dff917bc6006ed7e3775",
+      "source_url": "https://deb.debian.org/debian/pool/main/s/sed/sed_4.9-2+deb13u1_amd64.deb",
+      "version": "4.9-2+deb13u1"
+    },
+    {
+      "architecture": "amd64",
+      "bytes": 431488,
+      "control_sha256": "4f3ca00e75f6d1fa66433f8eee8d6362c739842f903f5163c805e509e6ae13ad",
+      "essential": true,
+      "execution_status": "NOT_INSTALLED_OR_EXECUTED; PACKAGE_INPUT_ONLY",
+      "index_sha256": "7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "index_stanza_sha256": "1b271453f709d4823bea49afdd72634e2becdfdb5057679bac87b52a58ee32e2",
+      "multi_arch": "foreign",
+      "name": "grep",
+      "relationships": {
+        "Breaks": "",
+        "Conflicts": "rgrep",
+        "Depends": "",
+        "Pre-Depends": "libc6 (>= 2.34), libpcre2-8-0 (>= 10.32)",
+        "Provides": "rgrep",
+        "Replaces": ""
+      },
+      "repository": "main",
+      "sha256": "2d78ed07d86a530ebf538f05cb2415f37c8daf908596bc32fc2563cc7e88c55a",
+      "source_url": "https://deb.debian.org/debian/pool/main/g/grep/grep_3.11-4_amd64.deb",
+      "version": "3.11-4"
+    },
+    {
+      "architecture": "amd64",
+      "bytes": 1666320,
+      "control_sha256": "439906274df9aebc3640fe9bbb9664039329cc9946bfdc1bc9210d74c8bd7ce8",
+      "essential": true,
+      "execution_status": "NOT_INSTALLED_OR_EXECUTED; PACKAGE_INPUT_ONLY",
+      "index_sha256": "7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "index_stanza_sha256": "e25be6604cc111d019a1f230a2f660771a8436a3a8d50a9149596f2c8209ef94",
+      "multi_arch": "no",
+      "name": "perl-base",
+      "relationships": {
+        "Breaks": "amanda-common (<< 1:3.3.9-2), backuppc (<< 4.4.0-7~), bucardo (<< 5.5.0-1.1), debconf (<< 1.5.61), dh-haskell (<< 0.3), duck (<< 0.14.1), intltool (<< 0.51.0-4), kio-perldoc (<< 20.04.1-1), latexml (<< 0.8.4-2), libdevel-mat-dumper-perl (<< 0.42-3), libencode-arabic-perl (<< 14.2-2), libexception-class-perl (<< 1.42), libfile-path-perl (<< 2.18), libfile-spec-perl (<< 3.9100), libfile-temp-perl (<< 0.2311), libgnupg-interface-perl (<< 1.02-4), libio-socket-ip-perl (<< 0.42), liblexical-failure-perl (<< 0.001000), libmp3-tag-perl (<< 1.13-1.2), libnumber-format-perl (<< 1.76), libsbuild-perl (<< 0.67.0-1), libscalar-list-utils-perl (<< 1:1.63), libsocket-perl (<< 2.038), libur-perl (<< 0.470+ds-3), libxsloader-perl (<< 0.32), mailagent (<< 1:3.1-81-2), perl (<< 5.40.1~), perl-modules (<< 5.40.1~), pod2pdf (<< 0.42-5.1), slic3r (<< 1.2.9+dfsg-6.1), slic3r-prusa (<< 1.37.0+dfsg-1.1), texinfo (<< 6.1.0.dfsg.1-8)",
+        "Conflicts": "defoma (<< 0.11.12), doc-base (<< 0.10.3), mono-gac (<< 2.10.8.1-3), safe-rm (<< 0.8), update-inetd (<< 4.41)",
+        "Depends": "",
+        "Pre-Depends": "libc6 (>= 2.38), libcrypt1 (>= 1:4.1.0)",
+        "Provides": "libfile-path-perl (= 2.18), libfile-temp-perl (= 0.2311), libio-socket-ip-perl (= 0.42), libscalar-list-utils-perl (= 1:1.63), libsocket-perl (= 2.038), libxsloader-perl (= 0.32), perlapi-5.40.0, perlapi-5.40.1",
+        "Replaces": "libfile-path-perl (<< 2.18), libfile-temp-perl (<< 0.2311), libio-socket-ip-perl (<< 0.42), libscalar-list-utils-perl (<< 1:1.63), libsocket-perl (<< 2.038), libxsloader-perl (<< 0.32), perl (<< 5.10.1-12), perl-modules (<< 5.20.1-3)"
+      },
+      "repository": "main",
+      "sha256": "b795464137a0f4d443fc9284f4b93e883fb83883cb533adf300ac660807a352a",
+      "source_url": "https://deb.debian.org/debian/pool/main/p/perl/perl-base_5.40.1-6+deb13u1_amd64.deb",
+      "version": "5.40.1-6+deb13u1"
+    },
+    {
+      "architecture": "all",
+      "bytes": 121088,
+      "control_sha256": "d6d7f6c91e5e082c886a9aacc14cac01796f70cf1930bcecfb36329a47a0322c",
+      "essential": false,
+      "execution_status": "NOT_INSTALLED_OR_EXECUTED; PACKAGE_INPUT_ONLY",
+      "index_sha256": "7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "index_stanza_sha256": "3d84178fe9788f002d00580b3b8850b1456453eaf1c4a4e478d1007e5e5d0bda",
+      "multi_arch": "foreign",
+      "name": "debconf",
+      "relationships": {
+        "Breaks": "",
+        "Conflicts": "debconf-tiny, whiptail-utf8 (<= 0.50.17-13)",
+        "Depends": "",
+        "Pre-Depends": "",
+        "Provides": "debconf-2.0",
+        "Replaces": "debconf-tiny"
+      },
+      "repository": "main",
+      "sha256": "1ddc7e6c5925f748eefb7ca811d98e049f18c158bb21fbc7e122262ce6011e49",
+      "source_url": "https://deb.debian.org/debian/pool/main/d/debconf/debconf_1.5.91_all.deb",
+      "version": "1.5.91"
+    },
+    {
+      "architecture": "amd64",
+      "bytes": 1537216,
+      "control_sha256": "8c4713982387e3c925b0f7370bc63d911e12e15b9132b2dd0730a83b245de87a",
+      "essential": true,
+      "execution_status": "NOT_INSTALLED_OR_EXECUTED; PACKAGE_INPUT_ONLY",
+      "index_sha256": "7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "index_stanza_sha256": "81662ec8ad24649f407f58fce5bbcadb46d87aebc97c4c3902bbc8351da072ca",
+      "multi_arch": "foreign",
+      "name": "dpkg",
+      "relationships": {
+        "Breaks": "libapt-pkg5.0 (<< 1.7~b), lsb-base (<< 10.2019031300)",
+        "Conflicts": "",
+        "Depends": "tar (>= 1.28-1)",
+        "Pre-Depends": "libbz2-1.0, libc6 (>= 2.38), liblzma5 (>= 5.4.0), libmd0 (>= 0.0.0), libselinux1 (>= 3.1~), libzstd1 (>= 1.5.5), zlib1g (>= 1:1.1.4)",
+        "Provides": "",
+        "Replaces": ""
+      },
+      "repository": "main",
+      "sha256": "3e800c6d75e8e709007ed1c356e5fa8509a75c1694fb0a1183709abc9cfdc1f3",
+      "source_url": "https://deb.debian.org/debian/pool/main/d/dpkg/dpkg_1.22.22_amd64.deb",
+      "version": "1.22.22"
+    },
+    {
+      "architecture": "amd64",
+      "bytes": 814968,
+      "control_sha256": "f0ba5327d962d41936752cf2ccd9aa8f67ae0c8f4bb5e7ae81b09c4972916b4e",
+      "essential": true,
+      "execution_status": "NOT_INSTALLED_OR_EXECUTED; PACKAGE_INPUT_ONLY",
+      "index_sha256": "7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "index_stanza_sha256": "f63b3e829310f41e01deb0857db0e0057f61e157978b30112246e1d0679c02e8",
+      "multi_arch": "foreign",
+      "name": "tar",
+      "relationships": {
+        "Breaks": "dpkg-dev (<< 1.14.26)",
+        "Conflicts": "cpio (<= 2.4.2-38)",
+        "Depends": "",
+        "Pre-Depends": "libacl1 (>= 2.2.23), libc6 (>= 2.38), libselinux1 (>= 3.1~)",
+        "Provides": "",
+        "Replaces": "cpio (<< 2.4.2-39)"
+      },
+      "repository": "main",
+      "sha256": "214c02e1aa291076a3147b8a4c4cae02fadf4c67df629186e3e313726faef1de",
+      "source_url": "https://deb.debian.org/debian/pool/main/t/tar/tar_1.35+dfsg-3.1_amd64.deb",
+      "version": "1.35+dfsg-3.1"
+    },
+    {
+      "architecture": "amd64",
+      "bytes": 138608,
+      "control_sha256": "740decc5c116fb9d3cdb4a5d0cfefe7ef7d02c34554346ea0639a20478613d32",
+      "essential": true,
+      "execution_status": "NOT_INSTALLED_OR_EXECUTED; PACKAGE_INPUT_ONLY",
+      "index_sha256": "7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "index_stanza_sha256": "0506665469f0697535178d4900d7712fb39cc42e737d01e44bbcb71fd7ed40c7",
+      "multi_arch": "no",
+      "name": "gzip",
+      "relationships": {
+        "Breaks": "",
+        "Conflicts": "zutils (<< 1.13-2~)",
+        "Depends": "",
+        "Pre-Depends": "libc6 (>= 2.38)",
+        "Provides": "",
+        "Replaces": ""
+      },
+      "repository": "main",
+      "sha256": "74cf12212beee4ab8d473bdc0107abf9e8cef737492198e2f4944a19f142b0ac",
+      "source_url": "https://deb.debian.org/debian/pool/main/g/gzip/gzip_1.13-1+deb13u1_amd64.deb",
+      "version": "1.13-1+deb13u1"
+    },
+    {
+      "architecture": "amd64",
+      "bytes": 252116,
+      "control_sha256": "d617480adeefc8b037db004f37a7d609ab85b89aa78f8dc49d9a0547e5c3f9c5",
+      "essential": false,
+      "execution_status": "NOT_INSTALLED_OR_EXECUTED; PACKAGE_INPUT_ONLY",
+      "index_sha256": "7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "index_stanza_sha256": "0b2ef5a5007ddf6d861882a2c1eee74d4e4f551d9e52b4094f2520e2e14b3e81",
+      "multi_arch": "foreign",
+      "name": "cpio",
+      "relationships": {
+        "Breaks": "",
+        "Conflicts": "cpio-mt, mt-st (<< 0.6)",
+        "Depends": "libc6 (>= 2.38)",
+        "Pre-Depends": "",
+        "Provides": "",
+        "Replaces": "cpio-mt"
+      },
+      "repository": "main",
+      "sha256": "d8faece250bcf72e91ac15a5fef198be173af18c9f48bae257e7ee937fbc6cdc",
+      "source_url": "https://deb.debian.org/debian/pool/main/c/cpio/cpio_2.15+dfsg-2_amd64.deb",
+      "version": "2.15+dfsg-2"
+    },
+    {
+      "architecture": "amd64",
+      "bytes": 1242392,
+      "control_sha256": "1d00f6aafd83bbe948d441913704a42441f6bc91a3faf3f6a23e816c9988d93b",
+      "essential": true,
+      "execution_status": "NOT_INSTALLED_OR_EXECUTED; PACKAGE_INPUT_ONLY",
+      "index_sha256": "18f2feb595a1459ac4f7c12b9a35e2e15aa52231efc73c364875509e0cbbcb46",
+      "index_stanza_sha256": "0f761adb3949a8314ebd5f68fc7d7738ffc7fa78805177907b3bd578ac57ce29",
+      "multi_arch": "foreign",
+      "name": "util-linux",
+      "relationships": {
+        "Breaks": "",
+        "Conflicts": "hardlink",
+        "Depends": "",
+        "Pre-Depends": "libpam-modules, libpam-runtime, libblkid1 (= 2.41.5-0+deb13u1), libc6 (>= 2.41), libcap-ng0 (>= 0.7.9), libcrypt1 (>= 1:4.1.0), liblastlog2-2 (= 2.41.5-0+deb13u1), libmount1 (= 2.41.5-0+deb13u1), libpam0g (>= 0.99.7.1), libselinux1 (>= 3.1~), libsmartcols1 (= 2.41.5-0+deb13u1), libsystemd0, libtinfo6 (>= 6), libudev1 (>= 183), libuuid1 (= 2.41.5-0+deb13u1)",
+        "Provides": "hardlink",
+        "Replaces": "hardlink"
+      },
+      "repository": "security",
+      "sha256": "7d5b1176cc3d8cc6b290b3ec17af458f362d9200845f30da22057a8198744430",
+      "source_url": "https://security.debian.org/debian-security/pool/updates/main/u/util-linux/util-linux_2.41.5-0+deb13u1_amd64.deb",
+      "version": "2.41.5-0+deb13u1"
+    },
+    {
+      "architecture": "amd64",
+      "bytes": 163208,
+      "control_sha256": "6a58c66a3480f3aa85ea50e19c8ca8595c7844ac47dae76e9b1b6df0e2da4092",
+      "essential": false,
+      "execution_status": "NOT_INSTALLED_OR_EXECUTED; PACKAGE_INPUT_ONLY",
+      "index_sha256": "18f2feb595a1459ac4f7c12b9a35e2e15aa52231efc73c364875509e0cbbcb46",
+      "index_stanza_sha256": "def7db225bb5accedce707692fbf2b8cea90e1295a6a013621d603c19447ee80",
+      "multi_arch": "foreign",
+      "name": "mount",
+      "relationships": {
+        "Breaks": "",
+        "Conflicts": "",
+        "Depends": "",
+        "Pre-Depends": "libblkid1 (= 2.41.5-0+deb13u1), libc6 (>= 2.38), libmount1 (= 2.41.5-0+deb13u1), libselinux1 (>= 3.1~), libsmartcols1 (= 2.41.5-0+deb13u1)",
+        "Provides": "",
+        "Replaces": ""
+      },
+      "repository": "security",
+      "sha256": "eb70a615114ac40123768beb20e302554d5cb7edb33290be7e418ebe1075c878",
+      "source_url": "https://security.debian.org/debian-security/pool/updates/main/u/util-linux/mount_2.41.5-0+deb13u1_amd64.deb",
+      "version": "2.41.5-0+deb13u1"
+    },
+    {
+      "architecture": "all",
+      "bytes": 17400,
+      "control_sha256": "a34872e5792e09d630311b3e95d11817011eac784968f841a89c64e4ca5bff65",
+      "essential": false,
+      "execution_status": "NOT_INSTALLED_OR_EXECUTED; PACKAGE_INPUT_ONLY",
+      "index_sha256": "7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "index_stanza_sha256": "0b55dee94f9fa8837c5ca7881833d1c657224c2cdff59511d0ee6349f72af743",
+      "multi_arch": "foreign",
+      "name": "initramfs-tools",
+      "relationships": {
+        "Breaks": "",
+        "Conflicts": "linux-initramfs-tool",
+        "Depends": "initramfs-tools-core (= 0.148.4), linux-base",
+        "Pre-Depends": "",
+        "Provides": "linux-initramfs-tool",
+        "Replaces": ""
+      },
+      "repository": "main",
+      "sha256": "4c65a6c385a3815aa65706066ae3a35395bf4ae7e13c9d4df4c655bd1d1ef956",
+      "source_url": "https://deb.debian.org/debian/pool/main/i/initramfs-tools/initramfs-tools_0.148.4_all.deb",
+      "version": "0.148.4"
+    },
+    {
+      "architecture": "all",
+      "bytes": 50668,
+      "control_sha256": "1c2e352ce7695a455ef72a1e8d5973a595631fcf3834725f398c68d3b8215998",
+      "essential": false,
+      "execution_status": "NOT_INSTALLED_OR_EXECUTED; PACKAGE_INPUT_ONLY",
+      "index_sha256": "7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "index_stanza_sha256": "cf83f1824cd8f4dd666a646e0958d58813650a917abbb6babdf65fd3d5a8b9e0",
+      "multi_arch": "foreign",
+      "name": "initramfs-tools-core",
+      "relationships": {
+        "Breaks": "miniramfs (<< 1.0.3~)",
+        "Conflicts": "",
+        "Depends": "coreutils (>= 8.24), cpio (>= 2.12), dracut-install, initramfs-tools-bin (>= 0.148.4), klibc-utils (>= 2.0.4-8~), kmod, logsave | e2fsprogs (<< 1.45.3-1~), udev",
+        "Pre-Depends": "",
+        "Provides": "",
+        "Replaces": ""
+      },
+      "repository": "main",
+      "sha256": "03cb11b8acd188e3b441526698536694f515ea6f2f5a20aef5ae70e5eb485a7a",
+      "source_url": "https://deb.debian.org/debian/pool/main/i/initramfs-tools/initramfs-tools-core_0.148.4_all.deb",
+      "version": "0.148.4"
+    },
+    {
+      "architecture": "amd64",
+      "bytes": 17516,
+      "control_sha256": "3ff82851be3a90925650df7a4be3f9b8b078705652d2e70bf00f431226d89855",
+      "essential": false,
+      "execution_status": "NOT_INSTALLED_OR_EXECUTED; PACKAGE_INPUT_ONLY",
+      "index_sha256": "7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "index_stanza_sha256": "a01307a0f327096bcbc41fca1b5e085257161f5e43a00c44c1beaef87af81924",
+      "multi_arch": "foreign",
+      "name": "initramfs-tools-bin",
+      "relationships": {
+        "Breaks": "initramfs-tools-core (<< 0.148~)",
+        "Conflicts": "",
+        "Depends": "libc6 (>= 2.34)",
+        "Pre-Depends": "",
+        "Provides": "",
+        "Replaces": "initramfs-tools-core (<< 0.148~)"
+      },
+      "repository": "main",
+      "sha256": "e4cbca64522133f8a9e23810029b217f496a40dc6d98a6082fc2eece8a95d69b",
+      "source_url": "https://deb.debian.org/debian/pool/main/i/initramfs-tools/initramfs-tools-bin_0.148.4_amd64.deb",
+      "version": "0.148.4"
+    },
+    {
+      "architecture": "amd64",
+      "bytes": 37784,
+      "control_sha256": "2e9e866878eb3048f08a01b4938f046b65700c81155241d9d10ddbcd5ee78226",
+      "essential": false,
+      "execution_status": "NOT_INSTALLED_OR_EXECUTED; PACKAGE_INPUT_ONLY",
+      "index_sha256": "7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "index_stanza_sha256": "410dfcca59cb636894ae5d1765d30073ea53514292acead5b1f8d4a6eb8b04e0",
+      "multi_arch": "no",
+      "name": "dracut-install",
+      "relationships": {
+        "Breaks": "dracut-core (<< 060+5-7~)",
+        "Conflicts": "",
+        "Depends": "libc6 (>= 2.38), libkmod2 (>= 33~)",
+        "Pre-Depends": "",
+        "Provides": "",
+        "Replaces": "dracut-core (<< 060+5-7~)"
+      },
+      "repository": "main",
+      "sha256": "5ef87c15510db933d4ec7617b88012b436b0ebfc248e4c7d3b6baf9aa5acbc76",
+      "source_url": "https://deb.debian.org/debian/pool/main/d/dracut/dracut-install_106-6_amd64.deb",
+      "version": "106-6"
+    },
+    {
+      "architecture": "amd64",
+      "bytes": 95704,
+      "control_sha256": "5bef894d89ca285f80a422249572d774774961e83b44e066e80bf90891f2fd6a",
+      "essential": false,
+      "execution_status": "NOT_INSTALLED_OR_EXECUTED; PACKAGE_INPUT_ONLY",
+      "index_sha256": "7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "index_stanza_sha256": "de0fa3ffb2f98eab434d7bf11a228b3eddca822cc8c3ba68e6f826c75b3aaea1",
+      "multi_arch": "foreign",
+      "name": "kmod",
+      "relationships": {
+        "Breaks": "bash-completion (<< 1:2.16.0-1)",
+        "Conflicts": "",
+        "Depends": "libc6 (>= 2.38), libssl3t64 (>= 3.0.0), libkmod2 (= 34.2-2)",
+        "Pre-Depends": "",
+        "Provides": "",
+        "Replaces": "bash-completion (<< 1:2.16.0-1)"
+      },
+      "repository": "main",
+      "sha256": "d56f9311beb17cd15447d11d91fd4de94d23a47d4619e8806b1b807b40c72e53",
+      "source_url": "https://deb.debian.org/debian/pool/main/k/kmod/kmod_34.2-2_amd64.deb",
+      "version": "34.2-2"
+    },
+    {
+      "architecture": "amd64",
+      "bytes": 1418624,
+      "control_sha256": "661ac5c0c050af4c37d70140fdb3fb668b3e3f4fef8c9789be71f02a04f16329",
+      "essential": false,
+      "execution_status": "NOT_INSTALLED_OR_EXECUTED; PACKAGE_INPUT_ONLY",
+      "index_sha256": "7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "index_stanza_sha256": "029dbeb393ecac7042f1096d7beb6fdce0ad81125b05e0e1d282546bbfd6115a",
+      "multi_arch": "foreign",
+      "name": "udev",
+      "relationships": {
+        "Breaks": "systemd (<< 257.13-1~deb13u1)",
+        "Conflicts": "systemd (<< 255~rc1-4~)",
+        "Depends": "libblkid1 (>= 2.37.2), libc6 (>= 2.38), libsystemd-shared (= 257.13-1~deb13u1), systemd | systemd-standalone-sysusers | systemd-sysusers, libkmod2, libudev1 (= 257.13-1~deb13u1)",
+        "Pre-Depends": "",
+        "Provides": "",
+        "Replaces": "systemd (<< 255~rc1-4~)"
+      },
+      "repository": "main",
+      "sha256": "a9d751b4d73a489120ef68a21caedf0b58fba80598fb22a17f85060f308bfe7e",
+      "source_url": "https://deb.debian.org/debian/pool/main/s/systemd/udev_257.13-1~deb13u1_amd64.deb",
+      "version": "257.13-1~deb13u1"
+    },
+    {
+      "architecture": "amd64",
+      "bytes": 3093632,
+      "control_sha256": "dba7ff084f1ca966f62949ca02730c076d2b02294b33817d941d8fc1f559654f",
+      "essential": false,
+      "execution_status": "NOT_INSTALLED_OR_EXECUTED; PACKAGE_INPUT_ONLY",
+      "index_sha256": "7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "index_stanza_sha256": "7c2027342b5a605b85a311e059753ec88a36842d888c71e27a1fe4f96f0cacdf",
+      "multi_arch": "foreign",
+      "name": "systemd",
+      "relationships": {
+        "Breaks": "dracut-core (<< 102-2~), less (<< 563), sicherboot (<< 0.1.6)",
+        "Conflicts": "consolekit, libpam-ck-connector, opensysusers (<< 0.7.3-4.1~), systemd-shim",
+        "Depends": "libacl1 (>= 2.2.23), libapparmor1 (>= 2.13), libc6 (>= 2.41), libmount1 (>= 2.30), libpam0g (>= 0.99.7.1), libseccomp2 (>= 2.3.1), libselinux1 (>= 3.1~), libssl3t64 (>= 3.4.0), libsystemd0 (= 257.13-1~deb13u1), mount",
+        "Pre-Depends": "libc6 (>= 2.38), libsystemd-shared (= 257.13-1~deb13u1)",
+        "Provides": "systemd-sysusers (= 257.13-1~deb13u1), systemd-tmpfiles (= 257.13-1~deb13u1)",
+        "Replaces": ""
+      },
+      "repository": "main",
+      "sha256": "ee81302a1d5b7434762b6e784a572854d4b6cf6235e33e2d104ad4e1cae71ab4",
+      "source_url": "https://deb.debian.org/debian/pool/main/s/systemd/systemd_257.13-1~deb13u1_amd64.deb",
+      "version": "257.13-1~deb13u1"
+    },
+    {
+      "architecture": "amd64",
+      "bytes": 64876,
+      "control_sha256": "413d218db83a1a5b15651bf2c088fde08f74a3d4b7590349f7dbc955f55838c1",
+      "essential": false,
+      "execution_status": "NOT_INSTALLED_OR_EXECUTED; PACKAGE_INPUT_ONLY",
+      "index_sha256": "7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+      "index_stanza_sha256": "1b0e3106b497cc085745227863f3de0922f70cf686b6ad2e7ad40c4eb204a290",
+      "multi_arch": "foreign",
+      "name": "systemd-sysv",
+      "relationships": {
+        "Breaks": "",
+        "Conflicts": "bfh-container (<< 20211009-22~), file-rc, initscripts, insserv, molly-guard (<< 0.8.2~), orphan-sysvinit-scripts, progress-linux-container (<< 20221002-11~), startpar, systemd-shim, sysv-rc, sysvinit-core",
+        "Depends": "systemd (= 257.13-1~deb13u1)",
+        "Pre-Depends": "systemd",
+        "Provides": "",
+        "Replaces": "sysvinit-core"
+      },
+      "repository": "main",
+      "sha256": "3bed48042b6e40f8a3c439e79b4a4ed6a12102eb3ab66123dc43aa18f0416729",
+      "source_url": "https://deb.debian.org/debian/pool/main/s/systemd/systemd-sysv_257.13-1~deb13u1_amd64.deb",
+      "version": "257.13-1~deb13u1"
+    },
+    {
+      "architecture": "all",
+      "bytes": 160720,
+      "control_sha256": "3a43b8ed7f1a6116af114b5ad9f2c1b1dd462e39483e5181f2aa3e270acda128",
+      "essential": false,
+      "execution_status": "NOT_INSTALLED_OR_EXECUTED; PACKAGE_INPUT_ONLY",
+      "index_sha256": "18f2feb595a1459ac4f7c12b9a35e2e15aa52231efc73c364875509e0cbbcb46",
+      "index_stanza_sha256": "83e6e42206a103c21b92627e0d6fba4a3c930d866b8fa52f3984185228397b09",
+      "multi_arch": "foreign",
+      "name": "ca-certificates",
+      "relationships": {
+        "Breaks": "ca-certificates-java (<< 20121112+nmu1)",
+        "Conflicts": "",
+        "Depends": "openssl (>= 1.1.1), debconf (>= 0.5) | debconf-2.0",
+        "Pre-Depends": "",
+        "Provides": "",
+        "Replaces": ""
+      },
+      "repository": "security",
+      "sha256": "c10585ac22c7f617a73d394eea29ba71d0356f350ae973b19043d1b017f80f54",
+      "source_url": "https://security.debian.org/debian-security/pool/updates/main/c/ca-certificates/ca-certificates_20250419+deb13u1_all.deb",
+      "version": "20250419+deb13u1"
+    }
+  ],
+  "missing_or_unverified_inputs": [
+    {
+      "architecture_requirement": "darwin-arm64",
+      "artifact_source_url": null,
+      "bytes": null,
+      "dependency_manifest": null,
+      "name": "qemu-system-x86_64",
+      "project_reference_only": "https://www.qemu.org/",
+      "role": "Host emulator; executable targets x86_64 but runs on arm64 macOS.",
+      "sha256": null,
+      "status": "BLOCKED_NOT_PINNED_OR_AUTHENTICATED",
+      "trust_root": null,
+      "version": null
+    },
+    {
+      "architecture_requirement": "darwin-arm64",
+      "artifact_source_url": null,
+      "bytes": null,
+      "dependency_manifest": null,
+      "name": "qemu-img",
+      "project_reference_only": "https://www.qemu.org/",
+      "role": "Optional image conversion; avoid if reviewed raw-file method makes it unnecessary.",
+      "sha256": null,
+      "status": "BLOCKED_NOT_PINNED_OR_AUTHENTICATED",
+      "trust_root": null,
+      "version": null
+    },
+    {
+      "architecture_requirement": "darwin-arm64 or builder-amd64",
+      "artifact_source_url": null,
+      "bytes": null,
+      "dependency_manifest": null,
+      "name": "input-media-builder",
+      "project_reference_only": null,
+      "role": "Immutable offline input disk/media; xorriso is one unselected candidate.",
+      "sha256": null,
+      "status": "BLOCKED_NOT_PINNED_OR_AUTHENTICATED",
+      "trust_root": null,
+      "version": null
+    },
+    {
+      "architecture_requirement": "linux-amd64",
+      "artifact_source_url": null,
+      "bytes": null,
+      "dependency_manifest": null,
+      "name": "bootstrap-tool",
+      "project_reference_only": null,
+      "role": "debootstrap/mmdebstrap or equivalent; no implementation selected.",
+      "sha256": null,
+      "status": "BLOCKED_NOT_PINNED_OR_AUTHENTICATED",
+      "trust_root": null,
+      "version": null
+    },
+    {
+      "architecture_requirement": "linux-amd64",
+      "artifact_source_url": null,
+      "bytes": null,
+      "dependency_manifest": null,
+      "name": "filesystem-builder",
+      "project_reference_only": null,
+      "role": "ext4 formatter/inspection tools; e2fsprogs is not in OS closure.",
+      "sha256": null,
+      "status": "BLOCKED_NOT_PINNED_OR_AUTHENTICATED",
+      "trust_root": null,
+      "version": null
+    },
+    {
+      "architecture_requirement": "x86_64",
+      "artifact_source_url": null,
+      "bytes": null,
+      "dependency_manifest": null,
+      "name": "firmware-and-option-roms",
+      "project_reference_only": null,
+      "role": "Every loaded BIOS/UEFI/ROM; no absence assumed from direct kernel boot.",
+      "sha256": null,
+      "status": "BLOCKED_NOT_PINNED_OR_AUTHENTICATED",
+      "trust_root": null,
+      "version": null
+    },
+    {
+      "architecture_requirement": "linux-amd64",
+      "artifact_source_url": null,
+      "bytes": null,
+      "dependency_manifest": null,
+      "name": "builder-environment",
+      "project_reference_only": null,
+      "role": "Authenticated bootable offline seed with all executed tools/dependencies.",
+      "sha256": null,
+      "status": "BLOCKED_NOT_PINNED_OR_AUTHENTICATED",
+      "trust_root": null,
+      "version": null
+    },
+    {
+      "architecture_requirement": "linux-amd64",
+      "artifact_source_url": null,
+      "bytes": null,
+      "dependency_manifest": null,
+      "name": "node-and-package-manager",
+      "project_reference_only": null,
+      "role": "Application runtime and dependency manager authentication.",
+      "sha256": null,
+      "status": "BLOCKED_NOT_PINNED_OR_AUTHENTICATED",
+      "trust_root": null,
+      "version": null
+    },
+    {
+      "architecture_requirement": "linux-amd64",
+      "artifact_source_url": null,
+      "bytes": null,
+      "dependency_manifest": null,
+      "name": "native-adapter-build-chain",
+      "project_reference_only": null,
+      "role": "Compiler/headers/linker/Node-API inputs and project source.",
+      "sha256": null,
+      "status": "BLOCKED_NOT_PINNED_OR_AUTHENTICATED",
+      "trust_root": null,
+      "version": null
+    },
+    {
+      "architecture_requirement": "linux-amd64",
+      "artifact_source_url": null,
+      "bytes": null,
+      "dependency_manifest": null,
+      "name": "harness-fixture-tools",
+      "project_reference_only": null,
+      "role": "PostgreSQL/Redis/DNS/TLS/probe/capture fixtures and dependencies.",
+      "sha256": null,
+      "status": "BLOCKED_NOT_PINNED_OR_AUTHENTICATED",
+      "trust_root": null,
+      "version": null
+    }
+  ],
+  "missing_outputs": {
+    "emulator_machine_firmware_lock": null,
+    "generated_initramfs_digest": null,
+    "installed_manifest_digest": null,
+    "kernel_command_line": null,
+    "rootfs_digest": null
+  },
+  "package_order": {
+    "file": "a0-package-order.json",
+    "sha256": "995c075596223d42e7f279c77088259ae34d71d50245762735f242f574ee6ab6"
+  },
+  "proposed_machine": {
+    "accelerator_candidate": "tcg",
+    "actual_device_graph_verified": false,
+    "cpu_feature_lock": null,
+    "cpu_model": null,
+    "external_network_devices": [],
+    "firmware_rom_manifest": null,
+    "guest_agent": false,
+    "guest_architecture": "amd64",
+    "host_architecture": "arm64",
+    "host_network_backends": [],
+    "input_media_format": null,
+    "kernel_command_line": null,
+    "machine_family_candidate": "q35",
+    "memory_mib_candidate": 4096,
+    "operator_approved": false,
+    "qmp_tcp": false,
+    "root_uuid": null,
+    "scratch_gib_candidate": 16,
+    "shared_folders": [],
+    "vcpu_candidate": 2,
+    "versioned_machine_type": null
+  },
+  "reproducible_installed_image": false,
+  "schema": "flowforge-b2-a0-assembly-inputs-v1",
+  "source_lock": {
+    "file": "runtime-os-input.lock.json",
+    "sha256": "c0899bc0ec90ab0f5eeeb5b9104f564435f0dc134306cea86b908f25ddb2e9ac"
+  },
+  "status": "PARTIAL_A0_METADATA_ASSEMBLY_EXECUTION_BLOCKED"
+}

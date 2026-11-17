@@ -7,6 +7,10 @@ Read with [D1-D4](phase-3b3e-b2-architecture-decisions.md), the
 [IPC spec](phase-3b3e-b2-split-executor-spec.md) and
 [deterministic harness cases](phase-3b3e-b2-runtime-verification-harness.md).
 
+The later [A0 review packet](phase-3b3e-b2-a0-assembly-recipe.md) inventories exact
+available guest-tool inputs and explicitly null missing emulator/builder/firmware
+pins. A0 metadata preparation is authorized; A1 remains blocked and unapproved.
+
 ## Inputs and authority boundaries
 
 Use a dedicated disposable **amd64 Linux guest**, not Docker Desktop's Linux VM.
