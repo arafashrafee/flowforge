@@ -30,7 +30,8 @@ export function ExecutionsTable({ executions, query, nextHref }: {
       {executions.length === 0 ? (
         <EmptyState title="No executions found" description="Runs in this workspace will appear here. Try another status filter." />
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-border bg-card shadow-panel">
+        <div role="region" aria-label="Execution history table" tabIndex={0}
+          className="relative overflow-x-auto rounded-xl border border-border bg-card shadow-panel focus-visible:outline focus-visible:outline-ring">
           <table className="w-full min-w-[720px] text-left text-sm">
             <caption className="sr-only">Persisted execution history, newest first. All timestamps are UTC.</caption>
             <thead><tr className="border-b border-border">
@@ -46,8 +47,9 @@ export function ExecutionsTable({ executions, query, nextHref }: {
                 <td className="px-5 py-3 tabular-nums">{executionDuration(execution.durationMs)}</td>
                 <td className="px-5 py-3">
                   <details>
-                    <summary className="cursor-pointer rounded focus-visible:outline focus-visible:outline-ring">
-                      Details<span className="sr-only"> for {execution.workflowName}, {executionTimestamp(execution.createdAt)}</span>
+                    <summary className="cursor-pointer rounded focus-visible:outline focus-visible:outline-ring"
+                      aria-label={`Details for ${execution.workflowName}, ${executionTimestamp(execution.createdAt)}`}>
+                      Details
                     </summary>
                     <dl className="mt-2 space-y-1 text-xs text-muted-foreground">
                       <div><dt className="inline font-medium">Started: </dt><dd className="inline">{executionTimestamp(execution.startedAt)}</dd></div>

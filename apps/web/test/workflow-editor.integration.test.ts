@@ -136,7 +136,7 @@ describe("workflow editor route", () => {
 
     const response = await jarFetch(jar, "/workflows/new");
     const html = await response.text();
-    expect(html).toContain("NEXT_REDIRECT;replace;/login;307;");
+    expect(html).toContain("NEXT_REDIRECT;replace;/workspace-unavailable;307;");
     expect(html).not.toContain("Visual canvas");
   });
 });

@@ -173,7 +173,7 @@ describe("live membership authorization (1B-A2)", () => {
 
     // The protected route must be fully dynamic: no authenticated or tenant
     // dashboard content may be emitted after membership revocation.
-    expect(html).toContain("NEXT_REDIRECT;replace;/login;307;");
+    expect(html).toContain("NEXT_REDIRECT;replace;/workspace-unavailable;307;");
     expect(html).not.toContain("interactive preview");
   });
 

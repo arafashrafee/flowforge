@@ -25,6 +25,18 @@ describe("Persisted execution history", () => {
     expect(table.querySelectorAll("details summary")).toHaveLength(4);
   });
 
+  it("keeps the scrollable table keyboard reachable and full detail labels accessible", () => {
+    const workflowName = "A complete workflow name that remains available when the mobile table scrolls";
+    render(<ExecutionsTable executions={[{ ...records[2]!, workflowName }]} query={{ status: "all", limit: 25 }} nextHref={null} />);
+    const region = screen.getByRole("region", { name: "Execution history table" });
+    expect(region).toHaveAttribute("tabindex", "0");
+    expect(within(region).getByRole("table", { name: /persisted execution history/i })).toBeInTheDocument();
+    expect(within(region).getByText(workflowName)).toBeInTheDocument();
+    const summary = region.querySelector("summary")!;
+    expect(summary).toHaveAccessibleName(`Details for ${workflowName}, 2026-11-17 12:00:00 UTC`);
+    expect(summary.closest("details")).toBeInTheDocument();
+  });
+
   it("uses a labelled GET filter which drops the old cursor", () => {
     render(<ExecutionsTable executions={records} query={{ status: "FAILED", limit: 2, cursor: "old" }} nextHref="/executions?cursor=next" />);
     expect(screen.getByRole("combobox", { name: "Status" })).toHaveValue("FAILED");
