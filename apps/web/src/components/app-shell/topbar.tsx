@@ -45,14 +45,14 @@ export function TopBar({
   const [open, setOpen] = useState(false);
 
   return (
-    <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-border bg-background/85 px-4 backdrop-blur md:px-6">
+    <header className="sticky top-0 z-30 flex min-h-14 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border bg-background/85 px-4 py-2 backdrop-blur md:px-6 lg:h-14 lg:flex-nowrap lg:py-0">
       {/* Mobile menu trigger */}
       <Dialog.Root open={open} onOpenChange={setOpen}>
         <Dialog.Trigger asChild>
           <button
             type="button"
             className={cn(
-              "inline-flex size-9 items-center justify-center rounded-lg text-muted-foreground",
+              "inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground",
               "transition-colors hover:bg-muted hover:text-foreground md:hidden",
             )}
             aria-label="Open navigation"
@@ -137,19 +137,21 @@ export function TopBar({
       </h1>
 
       <span
-        className="hidden min-w-0 max-w-48 truncate rounded-md border border-border bg-muted px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground sm:inline-flex"
+        className="hidden min-w-0 max-w-48 truncate rounded-md border border-border bg-muted px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground lg:inline-flex"
         title="Signed-in organization"
       >
         {organizationName}
       </span>
 
-      <WorkspaceSwitcher
-        workspaces={workspaces}
-        activeWorkspaceId={activeWorkspaceId ?? organizationName}
-        activeRole={activeWorkspaceRole}
-      />
+      <div className="order-last w-full min-w-0 lg:order-none lg:w-auto lg:shrink-0">
+        <WorkspaceSwitcher
+          workspaces={workspaces}
+          activeWorkspaceId={activeWorkspaceId ?? organizationName}
+          activeRole={activeWorkspaceRole}
+        />
+      </div>
 
-      <div className="ml-auto flex items-center gap-2">
+      <div className="ml-auto flex shrink-0 items-center gap-2">
         <ThemeToggle />
         <UserMenu user={user} initials={initials} />
       </div>

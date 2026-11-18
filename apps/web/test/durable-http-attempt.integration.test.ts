@@ -119,7 +119,9 @@ describe("durable HTTP admission with stub transport only",()=>{
   it("reconciliation terminalizes pending ambiguity without attempting Redis delivery",async()=>{
     const id=await create(),ctx=await context(id),enqueue=vi.fn(async(id:string)=>id);
     await runDurableHttpAttempt(ctx,async()=>{
-      await db.workflowExecution.update({where:{id},data:{leaseExpiresAt:new Date(0)}});
+      // Make both lease expiry and outbox eligibility explicit: Prisma fixture
+      // timestamps can be ahead of the PostgreSQL clock on Docker Desktop.
+      await db.workflowExecution.update({where:{id},data:{leaseExpiresAt:new Date(0),nextDispatchAt:new Date(0)}});
       await dispatchDueWorkflowExecutions({} as Queue,{enqueue});return metadata;
     });
     expect(enqueue.mock.calls.filter((args)=>args[0]===id)).toHaveLength(0);

@@ -1,72 +1,70 @@
 import { describe, it, expect } from "vitest";
 import { render, screen, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { ExecutionsTable } from "@/components/executions/executions-table";
-import { DEMO_EXECUTIONS } from "@/lib/fixtures/demo";
+import Loading from "@/app/(dashboard)/executions/loading";
+import { EXECUTION_STATUSES, executionHistoryQuerySchema, executionDuration, type ExecutionHistoryItem } from "@/lib/execution-history";
 
-const bodyRows = () => {
-  const table = screen.getByRole("table", { name: /demo execution history/i });
-  const body = table.querySelector("tbody") as HTMLTableSectionElement;
-  // includes detail <tr> rows — filter to top-level ones by cells count
-  return within(body).getAllByRole("row").filter((r) => r.children.length >= 2);
-};
+const records: ExecutionHistoryItem[] = EXECUTION_STATUSES.map((status, i) => ({
+  id: `run-${i}`, workflowName: `Persisted workflow ${i}`, version: i + 1, status,
+  createdAt: "2026-11-17T12:00:00.000Z", startedAt: i ? "2026-11-17T12:00:01.000Z" : null,
+  finishedAt: i >= 2 ? "2026-11-17T12:00:02.250Z" : null,
+  durationMs: i >= 2 ? 1250 : null, resumeAt: null,
+  failureSummary: status === "FAILED" ? "Execution failed." : null,
+}));
 
-describe("ExecutionsTable interactions", () => {
-  it("renders all fixture rows, newest first by default", () => {
-    render(<ExecutionsTable executions={DEMO_EXECUTIONS} />);
-    expect(bodyRows()).toHaveLength(DEMO_EXECUTIONS.length);
-    const first = bodyRows()[0]!;
-    expect(within(first).getByText(/Order → CRM sync/)).toBeInTheDocument();
+describe("Persisted execution history", () => {
+  it("renders all real statuses and safe details without synthetic logs", () => {
+    render(<ExecutionsTable executions={records} query={{ status: "all", limit: 25 }} nextHref={null} />);
+    const table = screen.getByRole("table", { name: /persisted execution history/i });
+    expect(within(table).getAllByRole("row")).toHaveLength(5);
+    for (const label of ["Queued", "Running", "Completed", "Failed"]) expect(within(table).getByText(label)).toBeInTheDocument();
+    expect(screen.getByText("Version 4")).toBeInTheDocument();
+    expect(screen.getAllByText("1.3 s")).toHaveLength(2);
+    expect(screen.getByText("Execution failed.")).toBeInTheDocument();
+    expect(screen.queryByText(/synthetic|demo|log preview/i)).toBeNull();
+    expect(table.querySelectorAll("details summary")).toHaveLength(4);
   });
 
-  it("filters by status via aria-pressed chips", async () => {
-    const user = userEvent.setup();
-    render(<ExecutionsTable executions={DEMO_EXECUTIONS} />);
+  it("keeps the scrollable table keyboard reachable and full detail labels accessible", () => {
+    const workflowName = "A complete workflow name that remains available when the mobile table scrolls";
+    render(<ExecutionsTable executions={[{ ...records[2]!, workflowName }]} query={{ status: "all", limit: 25 }} nextHref={null} />);
+    const region = screen.getByRole("region", { name: "Execution history table" });
+    expect(region).toHaveAttribute("tabindex", "0");
+    expect(within(region).getByRole("table", { name: /persisted execution history/i })).toBeInTheDocument();
+    expect(within(region).getByText(workflowName)).toBeInTheDocument();
+    const summary = region.querySelector("summary")!;
+    expect(summary).toHaveAccessibleName(`Details for ${workflowName}, 2026-11-17 12:00:00 UTC`);
+    expect(summary.closest("details")).toBeInTheDocument();
+  });
 
-    await user.click(screen.getByRole("button", { name: "Success" }));
-    const rows = bodyRows();
-    expect(rows).toHaveLength(3);
-    for (const row of rows) {
-      expect(within(row).getByText("Success")).toBeInTheDocument();
+  it("uses a labelled GET filter which drops the old cursor", () => {
+    render(<ExecutionsTable executions={records} query={{ status: "FAILED", limit: 2, cursor: "old" }} nextHref="/executions?cursor=next" />);
+    expect(screen.getByRole("combobox", { name: "Status" })).toHaveValue("FAILED");
+    const form = screen.getByRole("button", { name: "Apply filter" }).closest("form")!;
+    expect(form).toHaveAttribute("method", "get");
+    expect(form.querySelector('[name="cursor"]')).toBeNull();
+    expect(screen.getByRole("link", { name: "Latest runs" })).toHaveAttribute("href", "/executions?status=FAILED&limit=2");
+    expect(screen.getByRole("link", { name: "Older runs" })).toHaveAttribute("href", "/executions?cursor=next");
+  });
+
+  it("renders an accessible empty state and loading status", () => {
+    render(<ExecutionsTable executions={[]} query={{ status: "all", limit: 25 }} nextHref={null} />);
+    expect(screen.getByText("No executions found")).toBeInTheDocument();
+    expect(screen.queryByRole("table")).toBeNull();
+    render(<Loading />);
+    expect(screen.getByRole("status")).toHaveTextContent("Loading execution history");
+  });
+});
+
+describe("History query and duration boundaries", () => {
+  it("bounds filters/page sizes and rejects ambiguous or unknown inputs", () => {
+    expect(executionHistoryQuerySchema.parse({})).toEqual({ status: "all", limit: 25 });
+    for (const status of EXECUTION_STATUSES) expect(executionHistoryQuerySchema.parse({ status }).status).toBe(status);
+    for (const value of [{ status: "success" }, { status: ["FAILED", "RUNNING"] }, { limit: "0" }, { limit: "51" }, { limit: "1.5" }, { limit: "1e1" }, { limit: 1.5 }, { limit: true }, { cursor: "" }, { cursor: "bad=" }, { cursor: "a".repeat(513) }, { organizationId: "foreign" }]) {
+      expect(executionHistoryQuerySchema.safeParse(value).success).toBe(false);
     }
-
-    await user.click(screen.getByRole("button", { name: "All" }));
-    expect(bodyRows()).toHaveLength(DEMO_EXECUTIONS.length);
-  });
-
-  it("expands a row to reveal the log preview, one at a time", async () => {
-    const user = userEvent.setup();
-    render(<ExecutionsTable executions={DEMO_EXECUTIONS} />);
-
-    const toggleFor = (at: string) =>
-      screen.getByRole("button", { name: new RegExp(at) });
-
-    const firstToggle = toggleFor("12:04");
-    expect(firstToggle.getAttribute("aria-expanded")).toBe("false");
-    expect(screen.queryByText("Log preview · synthetic fixture")).toBeNull();
-
-    await user.click(firstToggle);
-    expect(firstToggle.getAttribute("aria-expanded")).toBe("true");
-    expect(screen.getAllByText("Log preview · synthetic fixture")).toHaveLength(1);
-    expect(screen.getByText(/node:condition/)).toBeInTheDocument();
-
-    // Opening a second row collapses the first
-    await user.click(toggleFor("11:47"));
-    expect(firstToggle.getAttribute("aria-expanded")).toBe("false");
-    expect(screen.getAllByText("Log preview · synthetic fixture")).toHaveLength(1);
-
-    await user.click(toggleFor("11:47"));
-    expect(screen.queryByText("Log preview · synthetic fixture")).toBeNull();
-  });
-
-  it("sorts by duration ascending with running jobs last", async () => {
-    const user = userEvent.setup();
-    render(<ExecutionsTable executions={DEMO_EXECUTIONS} />);
-
-    await user.click(screen.getByRole("button", { name: "Sort by Duration" }));
-    const rows = bodyRows();
-    // durations: 0.4s, 0.8s, 0.9s, 1.2s, then the running row last
-    expect(within(rows[0]!).getByText("0.4s")).toBeInTheDocument();
-    expect(within(rows[rows.length - 1]!).getByText("—")).toBeInTheDocument();
+    expect(executionHistoryQuerySchema.parse({ limit: "50" }).limit).toBe(50);
+    expect(executionDuration(null)).toBe("—");
+    expect(executionDuration(0)).toBe("0 ms");
   });
 });
