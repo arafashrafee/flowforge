@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Suspense } from "react";
 import { ArrowRight, FileWarning, Play, Workflow } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from "@/components/ui/card";
 import { DemoBadge, PageHeader } from "@/components/page-bits";
@@ -159,9 +160,10 @@ export default async function OverviewPage() {
         </Card>
       </div>
 
-      {/* Analytics preview (server-rendered SVG mini chart) */}
       <div className="mt-6">
-        <ActivityPreview />
+        <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">Loading execution activity…</p>}>
+          <ActivityPreview organizationId={organizationId} />
+        </Suspense>
       </div>
 
       {/* Quick access */}
