@@ -2,46 +2,70 @@ import Link from "next/link";
 import { ArrowRight, FileWarning, Play, Workflow } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from "@/components/ui/card";
 import { DemoBadge, PageHeader } from "@/components/page-bits";
-import { ExecutionStatusBadge, WorkflowStatusBadge } from "@/components/status-badges";
+import { WorkflowStatusBadge } from "@/components/status-badges";
 import { ActivityPreview } from "@/components/analytics/activity-preview";
-import {
-  DEMO_EXECUTIONS,
-  DEMO_METRICS,
-  DEMO_WORKFLOWS,
-} from "@/lib/fixtures/demo";
+import { Badge } from "@/components/ui/badge";
+import { DEMO_WORKFLOWS } from "@/lib/fixtures/demo";
+import { EXECUTION_STATUSES, executionTimestamp, executionDuration } from "@/lib/execution-history";
+import { requireOrganizationPermission } from "@/lib/server/authorization";
+import { readDashboardOverview } from "@/lib/server/repositories/dashboard-overview";
 import type { LucideIcon } from "lucide-react";
 
-/**
- * Overview — the dashboard decision surface.
- * All data below is synthetic (see the Demo data badges); the metric cards
- * without fixtures intentionally show em-dashes instead of invented numbers.
- */
-export default function OverviewPage() {
+export const instant = false;
+
+const STATUS = {
+  QUEUED: { label: "Queued", variant: "neutral" },
+  RUNNING: { label: "Running", variant: "warning" },
+  COMPLETED: { label: "Completed", variant: "success" },
+  FAILED: { label: "Failed", variant: "danger" },
+} as const;
+
+const formatRate = new Intl.NumberFormat("en", { style: "percent", maximumFractionDigits: 1 });
+
+export default async function OverviewPage() {
+  const { organizationId } = await requireOrganizationPermission("workflow:read");
+  let overview;
+  try {
+    overview = await readDashboardOverview(organizationId);
+  } catch {
+    return (
+      <div>
+        <PageHeader title="Welcome to FlowForge" />
+        <Card><CardContent>
+          <p role="alert">Dashboard metrics are temporarily unavailable. Try again.</p>
+          <Link href="/" prefetch={false} className="mt-3 inline-block text-sm underline">Try again</Link>
+        </CardContent></Card>
+      </div>
+    );
+  }
+
   return (
     <div>
       <PageHeader
         title="Welcome to FlowForge"
-        description="Build, run, and observe workflows from one calm surface. This preview uses demo fixtures — no live backend is connected yet."
-        actions={<DemoBadge />}
+        description="Workflow and execution metrics for your current workspace."
       />
-
-      {/* Metrics */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {DEMO_METRICS.map((metric) => (
-          <Card key={metric.id}>
-            <CardContent className="pt-4">
-              <p className="text-xs font-medium text-muted-foreground">
-                {metric.label}
-              </p>
-              <p className="mt-2 text-2xl font-semibold tracking-tight tabular-nums">
-                {metric.value}
-              </p>
-              <p className="mt-1 text-[11px] text-muted-foreground">
-                {metric.context}
-              </p>
-            </CardContent>
-          </Card>
-        ))}
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <MetricCard label="Workflows" value={overview.workflowCount} context="All workflows in this workspace" />
+        <MetricCard label="Executions" value={overview.executionCount} context="All recorded runs in this workspace" />
+        <MetricCard
+          label="Success rate"
+          value={overview.successRate === null ? "—" : formatRate.format(overview.successRate)}
+          context={overview.successRate === null ? "No completed or failed runs yet" : "Completed ÷ (completed + failed)"}
+        />
+        <Card>
+          <CardContent>
+            <CardTitle>Execution status</CardTitle>
+            <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+              {EXECUTION_STATUSES.map((status) => (
+                <div key={status}>
+                  <dt className="text-muted-foreground">{STATUS[status].label}</dt>
+                  <dd className="font-medium tabular-nums">{overview.counts[status]}</dd>
+                </div>
+              ))}
+            </dl>
+          </CardContent>
+        </Card>
       </div>
 
       <div className="mt-6 grid gap-4 lg:grid-cols-5">
@@ -80,7 +104,7 @@ export default function OverviewPage() {
           </CardContent>
           <CardFooter>
             <span className="text-[11px] text-muted-foreground">
-              Fixture statuses are illustrative — publishing arrives with the engine.
+              Sample workflows and statuses.
             </span>
             <Link
               href="/workflows"
@@ -97,35 +121,33 @@ export default function OverviewPage() {
           <CardHeader>
             <div>
               <CardTitle>Recent executions</CardTitle>
-              <CardDescription>Illustrative run history.</CardDescription>
+              <CardDescription>Latest recorded runs in this workspace.</CardDescription>
             </div>
-            <DemoBadge />
           </CardHeader>
           <CardContent className="px-0 pt-2">
-            <ul role="list" aria-label="Recent executions (demo)">
-              {DEMO_EXECUTIONS.slice(0, 4).map((ex) => (
-                <li
-                  key={ex.id}
-                  className="flex items-center gap-3 border-t border-border px-5 py-2.5 first:border-t-0"
-                >
-                  <ExecutionStatusBadge status={ex.status} />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-xs font-medium">{ex.workflowName}</p>
-                    <p className="text-[11px] text-muted-foreground">
-                      {ex.at} · {ex.trigger}
-                    </p>
-                  </div>
-                  <span className="text-[11px] tabular-nums text-muted-foreground">
-                    {ex.duration}
-                  </span>
-                </li>
-              ))}
-            </ul>
+            {overview.recentExecutions.length === 0 ? (
+              <p className="px-5 py-2 text-sm text-muted-foreground">No executions recorded in this workspace.</p>
+            ) : (
+              <ul aria-label="Recent executions">
+                {overview.recentExecutions.map((execution) => {
+                  const { label, variant } = STATUS[execution.status];
+                  return (
+                    <li key={execution.id} className="flex flex-wrap items-start gap-2 border-t border-border px-5 py-2.5 first:border-t-0">
+                      <Badge variant={variant}>{label}</Badge>
+                      <div className="min-w-0 flex-1 basis-32">
+                        <p className="text-xs font-medium [overflow-wrap:anywhere]">{execution.workflowName}</p>
+                        <p className="text-[11px] text-muted-foreground">
+                          Version {execution.version} · <time dateTime={execution.createdAt}>{executionTimestamp(execution.createdAt)}</time>
+                        </p>
+                      </div>
+                      <span className="text-[11px] tabular-nums text-muted-foreground">{executionDuration(execution.durationMs)}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
           </CardContent>
           <CardFooter>
-            <span className="text-[11px] text-muted-foreground">
-              {DEMO_EXECUTIONS.length} demo records in total
-            </span>
             <Link
               href="/executions"
               className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline"
@@ -152,13 +174,13 @@ export default function OverviewPage() {
             href="/workflows"
             icon={Workflow}
             title="Explore workflows"
-            body="Browse the three fixture drafts and their step outlines."
+            body="View workflows in your workspace."
           />
           <QuickCard
             href="/executions"
             icon={Play}
             title="See executions"
-            body="A preview list illustrating what real runs will look like."
+            body="Filter and browse persisted run history."
           />
           <QuickCard
             href="/settings"
@@ -169,6 +191,18 @@ export default function OverviewPage() {
         </div>
       </section>
     </div>
+  );
+}
+
+function MetricCard({ label, value, context }: { label: string; value: string | number; context: string }) {
+  return (
+    <Card>
+      <CardContent>
+        <CardTitle className="text-xs text-muted-foreground">{label}</CardTitle>
+        <p className="mt-2 text-2xl font-semibold tracking-tight tabular-nums">{value}</p>
+        <p className="mt-1 text-[11px] text-muted-foreground">{context}</p>
+      </CardContent>
+    </Card>
   );
 }
 
