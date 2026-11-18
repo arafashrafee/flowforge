@@ -6,7 +6,7 @@ import {
 } from "@/lib/server/auth-service";
 import type { UserRole } from "@flowforge/db";
 import { roleHasPermission, type Permission } from "@/lib/server/permissions";
-import { NextResponse } from "next/server";
+import { connection, NextResponse } from "next/server";
 
 export type OrganizationContext = {
   userId: string;
@@ -20,6 +20,9 @@ export type OrganizationContext = {
  * verified Auth.js session id and then loads the matching membership row.
  */
 export async function getCurrentOrganizationContext(): Promise<OrganizationContext | null> {
+  // Runtime prefetch can resolve headers before Auth.js generates CSRF randomness.
+  // Wait for an actual request before entering the third-party session reader.
+  await connection();
   const session = await auth();
   const userId = session?.user?.id;
   if (!userId) return null;
@@ -28,7 +31,7 @@ export async function getCurrentOrganizationContext(): Promise<OrganizationConte
 
 export async function requireOrganizationMembership(): Promise<OrganizationContext> {
   const context = await getCurrentOrganizationContext();
-  if (!context) redirect("/login");
+  if (!context) redirect("/workspace-unavailable");
   return context;
 }
 
