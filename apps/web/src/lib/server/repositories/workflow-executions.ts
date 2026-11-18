@@ -18,17 +18,21 @@ export class InvalidExecutionHistoryCursor extends Error {
   constructor() { super("Invalid execution history cursor."); }
 }
 
+export function executionHistoryTenant(organizationId: string) {
+  return {
+    organizationId,
+    workflow: { organizationId },
+    publishedVersion: { workflow: { organizationId } },
+  };
+}
+
 /** Read-only, tenant-bound keyset listing over existing organization/time indexes. */
 export async function listWorkflowExecutionsForOrganization(
   organizationId: string,
   rawQuery: ExecutionHistoryQuery,
 ): Promise<{ executions: ExecutionHistoryItem[]; nextCursor: string | null }> {
   const query = executionHistoryQuerySchema.parse(rawQuery);
-  const tenant = {
-    organizationId,
-    workflow: { organizationId },
-    publishedVersion: { workflow: { organizationId } },
-  };
+  const tenant = executionHistoryTenant(organizationId);
   let cursor: z.infer<typeof historyCursorSchema> | null = null;
   if (query.cursor) {
     try {

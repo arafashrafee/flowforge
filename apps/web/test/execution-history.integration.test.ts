@@ -7,6 +7,7 @@ import { EXECUTION_STATUSES } from "@/lib/execution-history";
 process.env.DATABASE_URL = testDatabaseUrl();
 const { db } = await import("@flowforge/db");
 const { listWorkflowExecutionsForOrganization: list, InvalidExecutionHistoryCursor } = await import("@/lib/server/repositories/workflow-executions");
+const { readDashboardOverview } = await import("@/lib/server/repositories/dashboard-overview");
 const BASE = "http://127.0.0.1:3100";
 const password = "integration-check-horse-battery";
 const marker = crypto.randomUUID();
@@ -43,6 +44,9 @@ async function account(prefix: string) {
 let a: Awaited<ReturnType<typeof account>>, b: Awaited<ReturnType<typeof account>>;
 let aName: string, bName: string;
 const ids: string[] = [];
+const queuedIds: string[] = [];
+let emptyOverview: Awaited<ReturnType<typeof readDashboardOverview>>;
+let emptyDashboard: string;
 beforeAll(async () => {
   await clearAuthRateLimits(process.env.REDIS_URL!);
   a = await account("history-a"); b = await account("history-b");
@@ -52,6 +56,8 @@ beforeAll(async () => {
     where: { userId_organizationId: { userId: a.id, organizationId: a.organizationId } },
     data: { role: "MEMBER" },
   });
+  emptyOverview = await readDashboardOverview(a.organizationId);
+  emptyDashboard = await (await a.session.fetch("/")).text();
   aName = `Own-${marker}`; bName = `Other-${marker}`;
   const targets = [];
   for (const [owner, name] of [[a, aName], [b, bName]] as const) {
@@ -76,7 +82,15 @@ beforeAll(async () => {
     ids.push(record.id);
   }
   const other = targets[1]!;
-  await db.workflowExecution.create({ data: { organizationId: b.organizationId, workflowId: other.workflow.id, publishedVersionId: other.version.id, triggeredById: b.id, status: "COMPLETED", input: { value: secret } } });
+  for (let i = 0; i < 5; i++) {
+    const row = await db.workflowExecution.create({ data: {
+      organizationId: b.organizationId, workflowId: other.workflow.id,
+      publishedVersionId: other.version.id, triggeredById: b.id, status: "QUEUED",
+      createdAt: new Date("2026-11-17T12:00:00.000Z"), nextDispatchAt: new Date("2100-01-01T00:00:00.000Z"),
+      input: { value: secret },
+    } });
+    queuedIds.push(row.id);
+  }
   // Inconsistent owner-created relation must never cross the read boundary.
   await db.workflowExecution.create({ data: { organizationId: a.organizationId, workflowId: other.workflow.id, publishedVersionId: other.version.id, triggeredById: a.id, status: "FAILED" } });
 });
@@ -154,21 +168,60 @@ describe("Tenant-scoped execution history", () => {
       expect(body).toContain("Invalid history filters or cursor"); expect(body).not.toContain(bName);
     }
   });
+  it("computes isolated dashboard totals, status counts and bounded recent history", async () => {
+    expect(emptyOverview).toEqual({
+      workflowCount: 0, executionCount: 0, successRate: null, recentExecutions: [],
+      counts: { QUEUED: 0, RUNNING: 0, COMPLETED: 0, FAILED: 0 },
+    });
+    expect(emptyDashboard).toContain("No executions recorded in this workspace.");
+    expect(emptyDashboard).toContain("No completed or failed runs yet");
+
+    const overview = await readDashboardOverview(a.organizationId);
+    expect(overview).toMatchObject({
+      workflowCount: 1, executionCount: 4, successRate: 0.5,
+      counts: { QUEUED: 1, RUNNING: 1, COMPLETED: 1, FAILED: 1 },
+    });
+    expect(overview.recentExecutions.map((row) => row.id)).toEqual([...ids].sort().reverse());
+    expect(JSON.stringify(overview)).not.toContain(secret);
+    const member = await (await a.session.fetch("/")).text();
+    expect(member).toContain(aName);
+    expect(member).toContain("50%");
+    expect(member).not.toContain(bName);
+    expect(member).not.toContain(secret);
+
+    const queued = await readDashboardOverview(b.organizationId);
+    expect(queued).toMatchObject({
+      workflowCount: 1, executionCount: 5, successRate: null,
+      counts: { QUEUED: 5, RUNNING: 0, COMPLETED: 0, FAILED: 0 },
+    });
+    expect(queued.recentExecutions.map((row) => row.id)).toEqual([...queuedIds].sort().reverse().slice(0, 4));
+  });
   it("uses live workspace membership for ADMIN and MEMBER reads and switching", async () => {
     await db.organizationMember.update({ where: { userId_organizationId: { userId: a.id, organizationId: a.organizationId } }, data: { role: "ADMIN" } });
     expect(await (await a.session.fetch("/executions")).text()).toContain(aName);
+    expect(await (await a.session.fetch("/")).text()).toContain(aName);
     await db.organizationMember.create({ data: { userId: a.id, organizationId: b.organizationId, role: "MEMBER" } });
     const switched = await a.session.fetch("/api/workspaces/switch", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ organizationId: b.organizationId }) });
     expect(switched.status).toBe(200);
     const body = await (await a.session.fetch("/executions")).text();
     expect(body).toContain(bName); expect(body).not.toContain(aName);
+    const switchedHome = await (await a.session.fetch("/")).text();
+    expect(switchedHome).toContain(bName);
+    expect(switchedHome).not.toContain(aName);
+    expect(switchedHome).toContain("No completed or failed runs yet");
     await db.organizationMember.delete({ where: { userId_organizationId: { userId: a.id, organizationId: b.organizationId } } });
     const revokedWorkspace = await (await a.session.fetch("/executions")).text();
     expect(revokedWorkspace).toContain(aName); expect(revokedWorkspace).not.toContain(bName);
+    const fallbackHome = await (await a.session.fetch("/")).text();
+    expect(fallbackHome).toContain(aName);
+    expect(fallbackHome).not.toContain(bName);
     await db.organizationMember.deleteMany({ where: { userId: a.id } });
     const revoked = await a.session.fetch("/executions");
     expect([302, 303, 307]).toContain(revoked.status);
     const denied = await revoked.text();
     expect(denied).not.toContain(aName); expect(denied).not.toContain(bName);
+    const deniedHome = await a.session.fetch("/");
+    expect([302, 303, 307]).toContain(deniedHome.status);
+    expect(await deniedHome.text()).not.toMatch(new RegExp(marker));
   });
 });
