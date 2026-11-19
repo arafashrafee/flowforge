@@ -1,65 +1,80 @@
-import { Info } from "lucide-react";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { DemoBadge, EmptyState, PageHeader } from "@/components/page-bits";
-import { ExecutionActivityChart } from "@/components/analytics/execution-activity-chart";
-import { DEMO_ACTIVITY_BUCKETS } from "@/lib/fixtures/demo";
+import Link from "next/link";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { PageHeader } from "@/components/page-bits";
+import { analyticsRate, ExecutionStatusDistribution, ExecutionTrend } from "@/components/analytics/execution-trends";
+import { ANALYTICS_WINDOWS, type AnalyticsDays } from "@/lib/execution-analytics";
+import { requireOrganizationPermission } from "@/lib/server/authorization";
+import { readExecutionAnalytics } from "@/lib/server/repositories/execution-analytics";
 
 export const metadata = { title: "Analytics" };
+export const instant = false;
 
-export default function AnalyticsPage() {
+export default async function AnalyticsPage({ searchParams }: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const { organizationId } = await requireOrganizationPermission("workflow:read");
+  const { days } = await searchParams;
+  const selected = ANALYTICS_WINDOWS.find((value) => String(value) === (days ?? "30"));
+  let data;
+  if (selected) {
+    try {
+      data = await readExecutionAnalytics(organizationId, selected);
+    } catch {
+      // Database failures render a generic retry state.
+    }
+  }
+
   return (
     <div>
-      <PageHeader
-        title="Analytics"
-        description="Execution volume and health over time. The chart below renders the synthetic fixture series — no collector is connected yet."
-        actions={<DemoBadge />}
-      />
-
-      {/* Honest availability notice */}
-      <div className="mb-4 flex items-start gap-3 rounded-xl border border-border bg-muted/60 px-4 py-3">
-        <Info aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-        <p className="text-xs leading-5 text-muted-foreground">
-          Live analytics are unavailable until the execution engine reports
-          real runs (Phase 3+). Everything on this page visualizes the
-          deterministic demo series from <code className="rounded bg-muted px-1 py-0.5 text-[11px]">src/lib/fixtures/demo.ts</code>
-          {" "}— treat it as a UI preview, not production data.
-        </p>
-      </div>
-
-      <Card>
-        <CardHeader>
-          <div>
-            <CardTitle>Execution activity (demo)</CardTitle>
-            <CardDescription>
-              Daily stacked bars — successful vs failed executions.
-            </CardDescription>
+      <PageHeader title="Analytics" description="Execution trends for your current workspace." />
+      <RangePicker selected={selected} />
+      <p className="mb-4 text-xs text-muted-foreground">Calendar days in UTC, including today. The window ends at the next UTC midnight.</p>
+      {!data ? (
+        <Card><CardContent>
+          <p role="alert">{selected ? "Execution analytics are temporarily unavailable." : "Choose a valid date range."}</p>
+          {selected && <Link href={`/analytics?days=${selected}`} prefetch={false} className="mt-3 inline-block text-sm underline">Try again</Link>}
+        </CardContent></Card>
+      ) : (
+        <>
+          <div className="mb-4 grid gap-4 sm:grid-cols-2">
+            <Card><CardContent>
+              <CardTitle>Executions created</CardTitle>
+              <p className="mt-2 text-2xl font-semibold tabular-nums">{data.total}</p>
+            </CardContent></Card>
+            <Card><CardContent>
+              <CardTitle>Terminal success rate</CardTitle>
+              <p className="mt-2 text-2xl font-semibold tabular-nums">{analyticsRate(data.successRate)}</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {data.successRate === null ? "No completed or failed runs in this cohort." : "Completed ÷ (completed + failed) for runs created in this window."}
+              </p>
+            </CardContent></Card>
           </div>
-          <DemoBadge />
-        </CardHeader>
-        <CardContent className="pt-4">
-          {DEMO_ACTIVITY_BUCKETS.length === 0 ? (
-            <EmptyState
-              title="No activity data available"
-              description="When real executions exist, daily totals render here. The demo series template is empty in this build."
-            />
-          ) : (
-            <ExecutionActivityChart />
-          )}
-        </CardContent>
-        <CardFooter>
-          <span className="text-[11px] text-muted-foreground">
-            Chart renders client-side; an accessible data table mirrors the
-            series for screen readers.
-          </span>
-        </CardFooter>
-      </Card>
+          <div className="grid gap-4 xl:grid-cols-3">
+            <Card className="min-w-0 xl:col-span-2">
+              <CardHeader><div>
+                <CardTitle>Daily execution creations</CardTitle>
+                <CardDescription>Grouped by the day each run was created.</CardDescription>
+              </div></CardHeader>
+              <CardContent><ExecutionTrend data={data} /></CardContent>
+            </Card>
+            <ExecutionStatusDistribution data={data} />
+          </div>
+        </>
+      )}
     </div>
+  );
+}
+
+function RangePicker({ selected }: { selected: AnalyticsDays | undefined }) {
+  return (
+    <nav aria-label="Date range" className="mb-2 flex flex-wrap gap-2">
+      {ANALYTICS_WINDOWS.map((days) => (
+        <Link key={days} href={`/analytics?days=${days}`} prefetch={false}
+          aria-current={selected === days ? "page" : undefined}
+          className={`rounded-md border border-border px-3 py-2 text-sm focus-visible:outline focus-visible:outline-ring ${selected === days ? "bg-muted font-semibold" : "hover:bg-muted/60"}`}>
+          Last {days} days
+        </Link>
+      ))}
+    </nav>
   );
 }

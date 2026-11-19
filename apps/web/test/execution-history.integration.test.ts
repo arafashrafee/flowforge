@@ -8,6 +8,7 @@ process.env.DATABASE_URL = testDatabaseUrl();
 const { db } = await import("@flowforge/db");
 const { listWorkflowExecutionsForOrganization: list, InvalidExecutionHistoryCursor } = await import("@/lib/server/repositories/workflow-executions");
 const { readDashboardOverview } = await import("@/lib/server/repositories/dashboard-overview");
+const { readExecutionAnalytics } = await import("@/lib/server/repositories/execution-analytics");
 const BASE = "http://127.0.0.1:3100";
 const password = "integration-check-horse-battery";
 const marker = crypto.randomUUID();
@@ -45,6 +46,10 @@ let a: Awaited<ReturnType<typeof account>>, b: Awaited<ReturnType<typeof account
 let aName: string, bName: string;
 const ids: string[] = [];
 const queuedIds: string[] = [];
+const cohortTime = new Date();
+const cohortDay = cohortTime.toISOString().slice(0, 10);
+const createdAt = new Date(cohortDay + "T00:00:00.000Z");
+let emptyAnalytics: Awaited<ReturnType<typeof readExecutionAnalytics>>;
 let emptyOverview: Awaited<ReturnType<typeof readDashboardOverview>>;
 let emptyDashboard: string;
 beforeAll(async () => {
@@ -56,6 +61,7 @@ beforeAll(async () => {
     where: { userId_organizationId: { userId: a.id, organizationId: a.organizationId } },
     data: { role: "MEMBER" },
   });
+  emptyAnalytics = await readExecutionAnalytics(a.organizationId, 7, cohortTime);
   emptyOverview = await readDashboardOverview(a.organizationId);
   emptyDashboard = await (await a.session.fetch("/")).text();
   aName = `Own-${marker}`; bName = `Other-${marker}`;
@@ -71,7 +77,7 @@ beforeAll(async () => {
     const record = await db.workflowExecution.create({ data: {
       organizationId: a.organizationId, workflowId: target.workflow.id,
       publishedVersionId: target.version.id, triggeredById: a.id, status,
-      createdAt: new Date("2026-11-17T12:00:00.000Z"),
+      createdAt,
       startedAt: index === 0 ? null : new Date("2026-11-17T12:00:01.000Z"),
       finishedAt: index >= 2 ? new Date("2026-11-17T12:00:04.000Z") : null,
       wakeAt: index === 0 ? new Date("2100-01-01T00:00:00.000Z") : null,
@@ -86,13 +92,13 @@ beforeAll(async () => {
     const row = await db.workflowExecution.create({ data: {
       organizationId: b.organizationId, workflowId: other.workflow.id,
       publishedVersionId: other.version.id, triggeredById: b.id, status: "QUEUED",
-      createdAt: new Date("2026-11-17T12:00:00.000Z"), nextDispatchAt: new Date("2100-01-01T00:00:00.000Z"),
+      createdAt, nextDispatchAt: new Date("2100-01-01T00:00:00.000Z"),
       input: { value: secret },
     } });
     queuedIds.push(row.id);
   }
   // Inconsistent owner-created relation must never cross the read boundary.
-  await db.workflowExecution.create({ data: { organizationId: a.organizationId, workflowId: other.workflow.id, publishedVersionId: other.version.id, triggeredById: a.id, status: "FAILED" } });
+  await db.workflowExecution.create({ data: { organizationId: a.organizationId, workflowId: other.workflow.id, publishedVersionId: other.version.id, triggeredById: a.id, status: "FAILED", createdAt } });
 });
 
 afterAll(async () => {
@@ -196,10 +202,89 @@ describe("Tenant-scoped execution history", () => {
     });
     expect(queued.recentExecutions.map((row) => row.id)).toEqual([...queuedIds].sort().reverse().slice(0, 4));
   });
+  it("returns tenant-bound UTC cohorts across all windows with zero-filled gaps", async () => {
+    expect(emptyAnalytics.total).toBe(0);
+    expect(emptyAnalytics.successRate).toBeNull();
+    expect(emptyAnalytics.daily.every(({ count }) => count === 0)).toBe(true);
+    for (const days of [7, 30, 90] as const) {
+      const data = await readExecutionAnalytics(a.organizationId, days, cohortTime);
+      expect(data.daily).toHaveLength(days);
+      expect(data.daily[0]?.count).toBe(0);
+      expect(data.daily.at(-1)).toEqual({ day: cohortDay, count: 4 });
+      expect(data.total).toBe(4);
+      expect(data.statuses).toEqual({ QUEUED: 1, RUNNING: 1, COMPLETED: 1, FAILED: 1 });
+      expect(data.successRate).toBe(0.5);
+      expect(JSON.stringify(data)).not.toContain(secret);
+    }
+    const queued = await readExecutionAnalytics(b.organizationId, 90, cohortTime);
+    expect(queued.total).toBe(5);
+    expect(queued.successRate).toBeNull();
+    const member = await (await a.session.fetch("/analytics?days=7")).text();
+    expect(member).toContain("Daily execution creations in UTC. 4 total runs.");
+    expect(member).toContain("50%");
+    expect(member).not.toContain(secret);
+    const preview = await (await a.session.fetch("/")).text();
+    expect(preview).toContain("Daily execution creations in UTC. 4 total runs.");
+  });
+
+  it("includes the exact start and excludes the exact end of a UTC date window", async () => {
+    const anchor = await db.workflowExecution.findUniqueOrThrow({
+      where: { id: ids[0]! }, select: { workflowId: true, publishedVersionId: true },
+    });
+    const boundaryDates = [
+      new Date("2035-02-22T23:59:59.999Z"), new Date("2035-02-23T00:00:00.000Z"),
+      new Date("2035-03-01T23:59:59.999Z"), new Date("2035-03-02T00:00:00.000Z"),
+    ];
+    const fixtures = await db.workflowExecution.createManyAndReturn({ data: boundaryDates.map((createdAt) => ({
+      ...anchor, organizationId: a.organizationId, triggeredById: a.id, status: "FAILED" as const,
+      createdAt, nextDispatchAt: new Date("2100-01-01T00:00:00Z"),
+    })), select: { id: true } });
+    try {
+      const data = await readExecutionAnalytics(a.organizationId, 7, new Date("2035-03-01T12:00:00Z"));
+      expect(data.startDay).toBe("2035-02-23");
+      expect(data.endDay).toBe("2035-03-02");
+      expect(data.daily.map(({ count }) => count)).toEqual([1, 0, 0, 0, 0, 0, 1]);
+      expect(data.statuses.FAILED).toBe(2);
+      expect(data.successRate).toBe(0);
+    } finally {
+      await db.workflowExecution.deleteMany({ where: { id: { in: fixtures.map(({ id }) => id) } } });
+    }
+  });
+
+  it("keeps a 12,000-run tenant cohort response bounded", async () => {
+    const anchor = await db.workflowExecution.findUniqueOrThrow({
+      where: { id: queuedIds[0]! }, select: { workflowId: true, publishedVersionId: true },
+    });
+    const bulkTime = new Date("2040-04-15T01:00:00Z");
+    try {
+      await db.$executeRaw`
+        INSERT INTO "WorkflowExecution"
+          (id, "organizationId", "workflowId", "publishedVersionId", "triggeredById", status, "createdAt", "updatedAt", "nextDispatchAt")
+        SELECT gen_random_uuid()::text, ${b.organizationId}, ${anchor.workflowId}, ${anchor.publishedVersionId}, ${b.id},
+          'COMPLETED'::"WorkflowExecutionStatus", ${bulkTime}, ${bulkTime}, timestamp '2100-01-01'
+        FROM generate_series(1, 12000)
+      `;
+      const start = performance.now();
+      const data = await readExecutionAnalytics(b.organizationId, 90, bulkTime);
+      console.info("Analytics benchmark: 12,000 runs, 90 UTC days, " + (performance.now() - start).toFixed(1) + " ms");
+      expect(data.total).toBe(12000);
+      expect(data.successRate).toBe(1);
+      expect(data.daily).toHaveLength(90);
+      expect(data.daily.at(-1)?.count).toBe(12000);
+      expect(JSON.stringify(data).length).toBeLessThan(4096);
+    } finally {
+      await db.workflowExecution.deleteMany({ where: {
+        organizationId: b.organizationId, workflowId: anchor.workflowId, createdAt: bulkTime,
+      } });
+    }
+  });
+
   it("uses live workspace membership for ADMIN and MEMBER reads and switching", async () => {
     await db.organizationMember.update({ where: { userId_organizationId: { userId: a.id, organizationId: a.organizationId } }, data: { role: "ADMIN" } });
     expect(await (await a.session.fetch("/executions")).text()).toContain(aName);
     expect(await (await a.session.fetch("/")).text()).toContain(aName);
+    const adminAnalytics = await (await a.session.fetch("/analytics?days=90")).text();
+    expect(adminAnalytics).toContain("Daily execution creations in UTC. 4 total runs.");
     await db.organizationMember.create({ data: { userId: a.id, organizationId: b.organizationId, role: "MEMBER" } });
     const switched = await a.session.fetch("/api/workspaces/switch", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ organizationId: b.organizationId }) });
     expect(switched.status).toBe(200);
@@ -209,9 +294,15 @@ describe("Tenant-scoped execution history", () => {
     expect(switchedHome).toContain(bName);
     expect(switchedHome).not.toContain(aName);
     expect(switchedHome).toContain("No completed or failed runs yet");
+    const switchedAnalytics = await (await a.session.fetch("/analytics?days=90")).text();
+    expect(switchedAnalytics).toContain("Daily execution creations in UTC. 5 total runs.");
+    expect(switchedAnalytics).not.toContain("Daily execution creations in UTC. 4 total runs.");
     await db.organizationMember.delete({ where: { userId_organizationId: { userId: a.id, organizationId: b.organizationId } } });
     const revokedWorkspace = await (await a.session.fetch("/executions")).text();
     expect(revokedWorkspace).toContain(aName); expect(revokedWorkspace).not.toContain(bName);
+    const fallbackAnalytics = await (await a.session.fetch("/analytics?days=90")).text();
+    expect(fallbackAnalytics).toContain("Daily execution creations in UTC. 4 total runs.");
+    expect(fallbackAnalytics).not.toContain("Daily execution creations in UTC. 5 total runs.");
     const fallbackHome = await (await a.session.fetch("/")).text();
     expect(fallbackHome).toContain(aName);
     expect(fallbackHome).not.toContain(bName);
@@ -220,6 +311,9 @@ describe("Tenant-scoped execution history", () => {
     expect([302, 303, 307]).toContain(revoked.status);
     const denied = await revoked.text();
     expect(denied).not.toContain(aName); expect(denied).not.toContain(bName);
+    const deniedAnalytics = await a.session.fetch("/analytics?days=90");
+    expect([302, 303, 307]).toContain(deniedAnalytics.status);
+    expect(await deniedAnalytics.text()).not.toContain("total runs.");
     const deniedHome = await a.session.fetch("/");
     expect([302, 303, 307]).toContain(deniedHome.status);
     expect(await deniedHome.text()).not.toMatch(new RegExp(marker));
