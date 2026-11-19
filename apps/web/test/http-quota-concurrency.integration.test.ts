@@ -1,6 +1,7 @@
 import "./integration/bootstrap";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { Prisma, PrismaClient } from "@flowforge/db";
+import { HttpQuotaDenied } from "../../worker/src/http/admission-quota.js";
 import { testDatabaseOwnerUrl, testDatabaseUrl } from "./integration/database";
 process.env.DATABASE_URL = testDatabaseUrl();
 const { db } = await import("@flowforge/db");
@@ -203,6 +204,42 @@ it("uses explicit RC for failure and recovery accounting under an RR default", a
 it("finishes a bounded mixed admission/operator stress batch without quota bypass or deadlock", async () => {
   await owner.httpQuotaPolicy.update({ where: { id: "fleet" }, data: { concurrencyLimit: 2 } });
   const contexts = await Promise.all(Array.from({ length: 24 }, () => context()));
+
+  // Give each contender a slot in its own test pool. The runner's ordinary
+  // queries (including the stub's reservation sample) still use the shared db.
+  const admissionUrl = new URL(testDatabaseUrl());
+  admissionUrl.searchParams.set("connection_limit", String(contexts.length));
+  const operatorUrl = new URL(testDatabaseOwnerUrl());
+  const editCount = 8;
+  operatorUrl.searchParams.set("connection_limit", String(editCount));
+  const admissions = new PrismaClient({ datasources: { db: { url: admissionUrl.href } } });
+  const operators = new PrismaClient({ datasources: { db: { url: operatorUrl.href } } });
+  const admissionPids = new Set<number>();
+  const operatorPids = new Set<number>();
+  const transactionErrors: string[] = [];
+  function errorCategory(error: unknown) {
+    if (error instanceof HttpQuotaDenied) return error.code;
+    if (error instanceof Prisma.PrismaClientKnownRequestError) {
+      return typeof error.meta?.code === "string" ? `${error.code}/${error.meta.code}` : error.code;
+    }
+    return error instanceof Error ? error.name : "unknown";
+  }
+  const routing = vi.spyOn(db, "$transaction").mockImplementation((async (
+    callback: (tx: Prisma.TransactionClient) => Promise<unknown>,
+    options?: typeof transactionOptions & { isolationLevel?: Prisma.TransactionIsolationLevel },
+  ) => {
+    try {
+      return await admissions.$transaction(async (tx) => {
+        const [row] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+        admissionPids.add(row!.pid);
+        return callback(tx);
+      }, options);
+    } catch (error) {
+      transactionErrors.push(errorCategory(error));
+      throw error;
+    }
+  }) as typeof db.$transaction);
+
   let inFlight = 0, peak = 0;
   const observedReservations: number[] = [];
   const transport = vi.fn(async () => {
@@ -212,15 +249,67 @@ it("finishes a bounded mixed admission/operator stress batch without quota bypas
       return metadata;
     } finally { inFlight--; }
   });
-  const edits = Array.from({ length: 8 }, () => otherOwner.$transaction(async (tx) => {
+
+  const firstEdited = barrier(), release = barrier();
+  const edit = (first: boolean) => operators.$transaction(async (tx) => {
+    const [row] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+    operatorPids.add(row!.pid);
     await tx.$executeRaw`UPDATE "HttpQuotaPolicy" SET "windowSeconds"=3600 WHERE "id"=${organizations[0]}`;
+    if (first) {
+      firstEdited.resolve();
+      await release.promise;
+    }
     await tx.$executeRaw`UPDATE "HttpQuotaPolicy" SET "windowSeconds"=3600 WHERE "id"=${organizations[1]}`;
-  }, transactionOptions));
-  const results = await Promise.allSettled([...contexts.map((ctx) => runDurableHttpAttempt(ctx, transport)), ...edits]);
-  expect(results.every((result) => result.status === "fulfilled")).toBe(true);
-  expect(transport.mock.calls.length).toBeGreaterThan(0); expect(peak).toBeLessThanOrEqual(2);
-  expect(observedReservations.every((count) => count <= 2)).toBe(true);
-  expect(results.slice(0, contexts.length).every((result) => result.status === "fulfilled" && ["waiting", "failed"].includes(result.value!.status))).toBe(true);
-  expect(await db.httpAdmission.count({ where: { executionId: { in: executions }, releasedAt: null } })).toBe(0);
-  expect(await db.httpAdmission.count({ where: { executionId: { in: executions } } })).toBe(transport.mock.calls.length);
+  }, transactionOptions);
+
+  const firstEdit = edit(true);
+  // Surface a first-edit failure immediately and settle all started work
+  // before restoring the spy or letting the suite delete its fixtures.
+  const started = Promise.race([firstEdited.promise, firstEdit]);
+  const attempts = contexts.map(async (ctx) => {
+    await started;
+    return runDurableHttpAttempt(ctx, transport);
+  });
+  const edits = [firstEdit, ...Array.from({ length: editCount - 1 }, async () => {
+    await started;
+    return edit(false);
+  })];
+  const attemptResults = Promise.allSettled(attempts);
+  const editResults = Promise.allSettled(edits);
+  try {
+    await started;
+    // Both kinds of work must be queued on the exact fleet lock at the same
+    // time. Release by observation, so the test adds no fixed lock-hold delay.
+    await vi.waitFor(async () => {
+      const blocked = await owner.$queryRaw<{ pid: number }[]>`SELECT pid FROM pg_locks
+        WHERE locktype='advisory' AND database=(SELECT oid FROM pg_database WHERE datname=current_database())
+          AND classid=746031 AND objid=0 AND objsubid=2 AND NOT granted`;
+      expect(blocked.some(({ pid }) => admissionPids.has(pid)), "An admission should wait on the fleet lock").toBe(true);
+      expect(blocked.some(({ pid }) => operatorPids.has(pid)), "A second policy edit should wait on the same fleet lock").toBe(true);
+    }, { timeout: 3000, interval: 10 });
+  } finally {
+    release.resolve();
+    await Promise.all([attemptResults, editResults]);
+    routing.mockRestore();
+    await Promise.all([admissions.$disconnect(), operators.$disconnect()]);
+  }
+
+  const outcomes = (await attemptResults).map((result) =>
+    result.status === "fulfilled" ? result.value.status : `rejected:${errorCategory(result.reason)}`,
+  );
+  const policyOutcomes = (await editResults).map((result) =>
+    result.status === "fulfilled" ? "fulfilled" : `rejected:${errorCategory(result.reason)}`,
+  );
+  const dispatches = transport.mock.calls.length;
+  const active = await db.httpAdmission.count({ where: { executionId: { in: executions }, releasedAt: null } });
+  const receipts = await db.httpAdmission.count({ where: { executionId: { in: executions } } });
+  const diagnostics = JSON.stringify({ outcomes, policyOutcomes, transactionErrors, dispatches, peak, observedReservations, active, receipts });
+  expect(policyOutcomes, diagnostics).toEqual(Array.from({ length: editCount }, () => "fulfilled"));
+  expect(dispatches, diagnostics).toBeGreaterThan(0);
+  expect(peak, diagnostics).toBeLessThanOrEqual(2);
+  expect(observedReservations, diagnostics).toHaveLength(dispatches);
+  expect(observedReservations.every((count) => count <= 2), diagnostics).toBe(true);
+  expect(outcomes.filter((status) => status !== "waiting" && status !== "failed"), diagnostics).toEqual([]);
+  expect(active, diagnostics).toBe(0);
+  expect(receipts, diagnostics).toBe(dispatches);
 });
