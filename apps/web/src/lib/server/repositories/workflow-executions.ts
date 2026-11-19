@@ -1,5 +1,6 @@
+import { createHash } from "node:crypto";
 import { db, Prisma } from "@flowforge/db";
-import { z, type WorkflowExecutionInput } from "@flowforge/validation";
+import { isEligibleManualExecutionGraph, z, type WorkflowExecutionInput } from "@flowforge/validation";
 import {
   EXECUTION_STATUSES,
   executionHistoryQuerySchema,
@@ -96,54 +97,122 @@ export async function listWorkflowExecutionsForOrganization(
   };
 }
 
-export async function createQueuedWorkflowExecution(
-  organizationId: string,
-  workflowId: string,
-  triggeredById: string,
-  input: WorkflowExecutionInput = {},
-): Promise<
-  | { ok: true; execution: { id: string; status: "QUEUED"; version: number } }
-  | { ok: false; reason: "not_found" | "no_published_version" }
-> {
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    try {
-      return await db.$transaction(async (tx) => {
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${workflowId})::bigint)`;
+const RATE_WINDOW_MS = 60_000;
+const RECEIPT_TTL_MS = 24 * 60 * 60_000;
+const ACTIVE_WORKSPACE_LIMIT = 10;
 
-        const workflow = await tx.workflow.findFirst({
-          where: { id: workflowId, organizationId },
-          select: { id: true, activeVersionId: true },
-        });
-        if (!workflow) return { ok: false, reason: "not_found" };
-        if (!workflow.activeVersionId) return { ok: false, reason: "no_published_version" };
+type ManualExecutionRequest = {
+  organizationId: string;
+  workflowId: string;
+  actorId: string;
+  key: string;
+  publishedVersionId: string;
+  input: WorkflowExecutionInput;
+};
 
-        const version = await tx.workflowPublished.findFirst({
-          where: { id: workflow.activeVersionId, workflowId },
-          select: { id: true, version: true },
-        });
-        if (!version) return { ok: false, reason: "no_published_version" };
+type AdmissionResult =
+  | { ok: true; execution: { executionId: string; status: "QUEUED"; version: number; idempotencyExpiresAt: string } }
+  | { ok: false; reason: "forbidden" | "not_found" | "version_changed" | "key_conflict" | "ineligible" }
+  | { ok: false; reason: "limited"; retryAfter: number };
 
-        const execution = await tx.workflowExecution.create({
-          data: {
-            organizationId,
-            workflowId,
-            publishedVersionId: version.id,
-            triggeredById,
-            input: input as Prisma.InputJsonValue,
-          },
-          select: { id: true },
-        });
-        return {
-          ok: true,
-          execution: { id: execution.id, status: "QUEUED", version: version.version },
-        };
-      }, { isolationLevel: "Serializable" });
-    } catch (error) {
-      const retryable = error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034";
-      if (!retryable || attempt === 2) throw error;
+function executionReceipt(row: { executionId: string; version: number; expiresAt: Date }): AdmissionResult {
+  return {
+    ok: true,
+    execution: {
+      executionId: row.executionId, status: "QUEUED", version: row.version,
+      idempotencyExpiresAt: row.expiresAt.toISOString(),
+    },
+  };
+}
+
+async function rateRetryAfter(
+  tx: Prisma.TransactionClient,
+  where: Prisma.ManualExecutionReceiptWhereInput,
+  limit: number,
+  now: Date,
+): Promise<number> {
+  const recent = await tx.manualExecutionReceipt.findMany({
+    where: { ...where, acceptedAt: { gt: new Date(now.getTime() - RATE_WINDOW_MS) } },
+    orderBy: { acceptedAt: "desc" }, take: limit, select: { acceptedAt: true },
+  });
+  const cutoff = recent.length === limit ? recent.at(-1) : undefined;
+  return cutoff ? Math.max(1, Math.ceil((cutoff.acceptedAt.getTime() + RATE_WINDOW_MS - now.getTime()) / 1000)) : 0;
+}
+
+export async function createQueuedWorkflowExecution(request: ManualExecutionRequest): Promise<AdmissionResult> {
+  const { organizationId, workflowId, actorId, key, publishedVersionId, input } = request;
+  const scope = { organizationId, actorId, workflowId, key };
+  const entries = Object.keys(input).sort().map((name) => [name, input[name]]);
+  const payloadDigest = createHash("sha256").update(JSON.stringify([publishedVersionId, entries])).digest("hex");
+
+  return db.$transaction(async (tx) => {
+    await tx.$executeRaw`SET LOCAL lock_timeout = '1200ms'`;
+    await tx.$executeRaw`SET LOCAL statement_timeout = '2500ms'`;
+    // One actor can admit across workspaces. Match the existing organization
+    // membership and workflow publication advisory locks for the other scopes.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(746041, hashtext(${actorId}))`;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${organizationId})::bigint)`;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${workflowId})::bigint)`;
+
+    // SHARE conflicts with role UPDATE and membership DELETE, including
+    // writers that do not participate in the advisory lock convention.
+    const [membership] = await tx.$queryRaw<{ role: string }[]>`
+      SELECT role FROM "OrganizationMember"
+      WHERE "organizationId" = ${organizationId} AND "userId" = ${actorId}
+      FOR SHARE
+    `;
+    if (membership?.role !== "ADMIN") return { ok: false, reason: "forbidden" };
+
+    const [clock] = await tx.$queryRaw<{ now: Date }[]>`SELECT clock_timestamp()::timestamptz(3) AS now`;
+    if (!clock) throw new Error("Execution admission clock unavailable");
+    const now = clock.now;
+    const previous = await tx.manualExecutionReceipt.findUnique({
+      where: { organizationId_actorId_workflowId_key: scope },
+    });
+    if (previous) {
+      if (previous.payloadDigest !== payloadDigest || previous.expiresAt <= now) {
+        return { ok: false, reason: "key_conflict" };
+      }
+      return executionReceipt(previous);
     }
-  }
-  throw new Error("Serializable workflow execution enqueue retry loop exhausted.");
+
+    const workflow = await tx.workflow.findFirst({
+      where: { id: workflowId, organizationId },
+      select: { activeVersionId: true },
+    });
+    if (!workflow) return { ok: false, reason: "not_found" };
+    if (workflow.activeVersionId !== publishedVersionId) return { ok: false, reason: "version_changed" };
+    const version = await tx.workflowPublished.findFirst({
+      where: { id: publishedVersionId, workflowId },
+      select: { version: true, content: true },
+    });
+    if (!version || !isEligibleManualExecutionGraph(version.content)) return { ok: false, reason: "ineligible" };
+
+    const actorRetry = await rateRetryAfter(tx, { actorId }, 5, now);
+    const workspaceRetry = await rateRetryAfter(tx, { organizationId }, 20, now);
+    const active = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM "WorkflowExecution"
+      WHERE "organizationId" = ${organizationId} AND status IN ('QUEUED', 'RUNNING')
+      LIMIT ${ACTIVE_WORKSPACE_LIMIT}
+    `;
+    const retryAfter = Math.max(actorRetry, workspaceRetry, active.length >= ACTIVE_WORKSPACE_LIMIT ? 30 : 0);
+    if (retryAfter > 0) return { ok: false, reason: "limited", retryAfter };
+
+    const execution = await tx.workflowExecution.create({
+      data: {
+        organizationId, workflowId, publishedVersionId, triggeredById: actorId,
+        input: input as Prisma.InputJsonValue, nextDispatchAt: now,
+      },
+      select: { id: true },
+    });
+    const receipt = await tx.manualExecutionReceipt.create({
+      data: {
+        ...scope, payloadDigest, executionId: execution.id, publishedVersionId,
+        version: version.version, acceptedAt: now, expiresAt: new Date(now.getTime() + RECEIPT_TTL_MS),
+      },
+    });
+    return executionReceipt(receipt);
+  }, { isolationLevel: "ReadCommitted", maxWait: 1000, timeout: 5000 });
 }
 
 export async function failWorkflowExecutionEnqueue(executionId: string): Promise<void> {

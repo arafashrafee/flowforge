@@ -54,6 +54,9 @@ export async function ensureTestRuntimeRole(): Promise<void> {
       } else if (tablename === "HttpAdmission") {
         await owner.$executeRawUnsafe(`REVOKE ALL ON TABLE public."HttpAdmission" FROM ${role}`);
         await owner.$executeRawUnsafe(`GRANT SELECT, INSERT, UPDATE ("releasedAt", "releaseReason") ON TABLE public."HttpAdmission" TO ${role}`);
+      } else if (tablename === "ManualExecutionReceipt") {
+        await owner.$executeRawUnsafe(`REVOKE ALL ON TABLE public."ManualExecutionReceipt" FROM ${role}`);
+        await owner.$executeRawUnsafe(`GRANT SELECT, INSERT ON TABLE public."ManualExecutionReceipt" TO ${role}`);
       } else {
         await owner.$executeRawUnsafe(`GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.${identifier(tablename)} TO ${role}`);
       }

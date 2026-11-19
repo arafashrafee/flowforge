@@ -1,0 +1,86 @@
+import { workflowDraftContentSchema, type WorkflowDraftContent } from "./workflow-draft.js";
+
+type GraphEdge = WorkflowDraftContent["edges"][number];
+
+/** The worker and admission path share the same structural checks. */
+export function parseWorkflowExecutionGraph(snapshot: unknown): WorkflowDraftContent | null {
+  const parsed = workflowDraftContentSchema.safeParse(snapshot);
+  if (!parsed.success || parsed.data.nodes.length === 0) return null;
+
+  const { nodes, edges } = parsed.data;
+  const nodeById = new Map(nodes.map((node) => [node.id, node]));
+  const outgoing = new Map<string, GraphEdge[]>();
+  const incoming = new Map<string, GraphEdge[]>();
+  for (const node of nodes) {
+    outgoing.set(node.id, []);
+    incoming.set(node.id, []);
+  }
+  const edgeSignatures = new Set<string>();
+  for (const edge of edges) {
+    if (!nodeById.has(edge.source) || !nodeById.has(edge.target)) return null;
+    if (edge.targetHandle != null) return null;
+    const signature = JSON.stringify([edge.source, edge.target, edge.sourceHandle ?? null, edge.targetHandle ?? null]);
+    if (edgeSignatures.has(signature)) return null;
+    edgeSignatures.add(signature);
+    outgoing.get(edge.source)!.push(edge);
+    incoming.get(edge.target)!.push(edge);
+  }
+
+  const triggers = nodes.filter((node) => node.type === "manualTrigger");
+  if (triggers.length !== 1 || incoming.get(triggers[0]!.id)!.length !== 0) return null;
+
+  for (const node of nodes) {
+    const edgesFromNode = outgoing.get(node.id)!;
+    if (node.type === "condition") {
+      const trueEdges = edgesFromNode.filter((edge) => edge.sourceHandle === "true");
+      const falseEdges = edgesFromNode.filter((edge) => edge.sourceHandle === "false");
+      if (
+        trueEdges.length > 1 ||
+        falseEdges.length > 1 ||
+        trueEdges.length + falseEdges.length !== edgesFromNode.length
+      ) return null;
+    } else if (edgesFromNode.length > 1 || edgesFromNode.some((edge) => edge.sourceHandle != null)) {
+      // Fan-out is not part of this single-path execution milestone.
+      return null;
+    }
+  }
+
+  // Iterative Kahn traversal rejects cycles without recursion or stack growth.
+  const indegree = new Map(nodes.map((node) => [node.id, incoming.get(node.id)!.length]));
+  const ready = nodes.filter((node) => indegree.get(node.id) === 0).map((node) => node.id);
+  let visitedCount = 0;
+  for (let index = 0; index < ready.length; index += 1) {
+    const nodeId = ready[index]!;
+    visitedCount += 1;
+    for (const edge of outgoing.get(nodeId)!) {
+      const next = indegree.get(edge.target)! - 1;
+      indegree.set(edge.target, next);
+      if (next === 0) ready.push(edge.target);
+    }
+  }
+  if (visitedCount !== nodes.length) return null;
+
+  // Published workflows must not contain orphaned nodes, even on the
+  // non-selected branch. Only the selected branch is subsequently executed.
+  const reachable = new Set<string>();
+  const work = [triggers[0]!.id];
+  while (work.length > 0) {
+    const nodeId = work.pop()!;
+    if (reachable.has(nodeId)) continue;
+    reachable.add(nodeId);
+    for (const edge of outgoing.get(nodeId)!) work.push(edge.target);
+  }
+  if (reachable.size !== nodes.length) return null;
+
+  return parsed.data;
+}
+
+/** Manual admission permits only production-supported nodes, across all branches. */
+export function isEligibleManualExecutionGraph(snapshot: unknown): boolean {
+  const graph = parseWorkflowExecutionGraph(snapshot);
+  return graph !== null && graph.nodes.every((node) => {
+    const config = node.data.config;
+    return config.kind === "manualTrigger" || config.kind === "delay" ||
+      (config.kind === "condition" && !config.nodeOutput);
+  });
+}

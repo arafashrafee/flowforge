@@ -513,8 +513,11 @@ describe("HTTP admission quotas (PostgreSQL, no outbound transport)", () => {
 
   it("preserves old records and all baseline migration checksums",async()=>{
     const migrations=await owner.$queryRaw<{migration_name:string;checksum:string}[]>`SELECT migration_name,checksum FROM "_prisma_migrations" WHERE finished_at IS NOT NULL`;
-    expect(migrations).toHaveLength(17);
-    const {readFile}=await import("node:fs/promises"),{createHash}=await import("node:crypto");
+    const {readdir,readFile}=await import("node:fs/promises"),{createHash}=await import("node:crypto");
+    const directory=new URL("../../../packages/db/prisma/migrations/",import.meta.url);
+    const expected=(await readdir(directory,{withFileTypes:true}))
+      .filter((entry)=>entry.isDirectory()).map((entry)=>entry.name).sort();
+    expect(migrations.map(({migration_name})=>migration_name).sort()).toEqual(expected);
     for(const migration of migrations){
       const content=await readFile(new URL(`../../../packages/db/prisma/migrations/${migration.migration_name}/migration.sql`,import.meta.url));
       expect(createHash("sha256").update(content).digest("hex")).toBe(migration.checksum);

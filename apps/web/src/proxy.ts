@@ -79,6 +79,11 @@ export async function proxy(request: NextRequest) {
 
   if (pathname.startsWith(AUTH_API_PREFIX)) return NextResponse.next();
 
+  // Admission owns its live authentication and JSON 401 response.
+  if (request.method === "POST" && /^\/api\/workflows\/[^/]+\/executions$/.test(pathname)) {
+    return NextResponse.next();
+  }
+
   if (!authed) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
