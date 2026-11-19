@@ -1,16 +1,18 @@
 import "./integration/bootstrap";
 
+import { readFileSync } from "node:fs";
 import { Queue } from "bullmq";
 import { Redis } from "ioredis";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { WORKFLOW_EXECUTION_JOB_NAME, WORKFLOW_EXECUTION_QUEUE_NAME } from "@flowforge/validation";
 
-import { testDatabaseUrl } from "./integration/database";
+import { testDatabaseOwnerUrl, testDatabaseUrl } from "./integration/database";
 import { clearAuthRateLimits } from "@/lib/server/rate-limit";
 
 process.env.DATABASE_URL = testDatabaseUrl();
 
-const { db } = await import("@flowforge/db");
+const { db, PrismaClient } = await import("@flowforge/db");
+const ownerDb = new PrismaClient({ datasources: { db: { url: testDatabaseOwnerUrl() } } });
 
 const BASE_URL = "http://127.0.0.1:3100";
 const trackedEmails: string[] = [];
@@ -48,6 +50,23 @@ async function jarFetch(jar: CookieJar, path: string, init?: RequestInit): Promi
   const response = await sendRequest(path, { ...init, headers });
   jar.capture(response);
   return response;
+}
+
+async function admit(jar: CookieJar, workflowId: string, options: {
+  version?: string; input?: Record<string, unknown>; key?: string;
+  headers?: HeadersInit; body?: string;
+} = {}) {
+  const version = options.version ?? (await db.workflow.findUnique({
+    where: { id: workflowId }, select: { activeVersionId: true },
+  }))?.activeVersionId ?? crypto.randomUUID();
+  return jarFetch(jar, `/api/workflows/${workflowId}/executions`, {
+    method: "POST",
+    headers: {
+      origin: BASE_URL, "content-type": "application/json",
+      "idempotency-key": options.key ?? crypto.randomUUID(), ...options.headers,
+    },
+    body: options.body ?? JSON.stringify({ publishedVersionId: version, input: options.input }),
+  });
 }
 
 function randomEmail(prefix: string): string {
@@ -117,6 +136,8 @@ beforeEach(async () => {
 });
 
 afterAll(async () => {
+  await ownerDb.manualExecutionReceipt.deleteMany({ where: { workflowId: { in: trackedWorkflowIds } } });
+  await ownerDb.$disconnect();
   await db.workflowExecution.deleteMany({ where: { workflowId: { in: trackedWorkflowIds } } });
   await db.workflowPublished.deleteMany({ where: { workflowId: { in: trackedWorkflowIds } } });
   await db.workflowDraft.deleteMany({ where: { workflowId: { in: trackedWorkflowIds } } });
@@ -746,7 +767,7 @@ describe("manual workflow execution", () => {
     const otherJar = await login(otherEmail);
 
     const workflowId = await createWorkflow(ownerJar, "Execution Permissions");
-    const missing = await jarFetch(ownerJar, `/api/workflows/${workflowId}/executions`, { method: "POST" });
+    const missing = await admit(ownerJar, workflowId);
     expect(missing.status).toBe(409);
     expect(await db.workflowExecution.count({ where: { workflowId } })).toBe(0);
 
@@ -759,12 +780,303 @@ describe("manual workflow execution", () => {
       where: { userId: owner.userId, organizationId: owner.organizationId },
       data: { role: "MEMBER" },
     });
-    expect((await jarFetch(ownerJar, `/api/workflows/${workflowId}/executions`, { method: "POST" })).status).toBe(403);
-    expect((await jarFetch(otherJar, `/api/workflows/${workflowId}/executions`, { method: "POST" })).status).toBe(404);
+    expect((await admit(ownerJar, workflowId)).status).toBe(403);
+    expect((await admit(otherJar, workflowId)).status).toBe(404);
     expect(await db.workflowExecution.count({ where: { workflowId } })).toBe(0);
   });
 
-  it("captures the active immutable version, completes once, and fails unsupported nodes", async () => {
+  async function publishedFixture(jar: CookieJar, name: string, nodes: unknown[] = [manualTrigger], edges: unknown[] = []) {
+    const workflowId = await createWorkflow(jar, name);
+    expect((await saveDraft(jar, workflowId, nodes, 1, edges)).status).toBe(200);
+    const publication = await jarFetch(jar, `/api/workflows/${workflowId}/publish`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ revision: 1 }),
+    });
+    expect(publication.status).toBe(201);
+    const { publishedVersionId } = await publication.json() as { publishedVersionId: string };
+    return { workflowId, publishedVersionId };
+  }
+
+  async function waitForAdmissionWaiters(blocker: number, count: number) {
+    const deadline = Date.now() + 850;
+    while (Date.now() < deadline) {
+      const waiting = await ownerDb.$queryRaw<{ pid: number }[]>`
+        SELECT DISTINCT pid FROM pg_locks
+        WHERE NOT granted AND ${blocker}::int = ANY(pg_blocking_pids(pid))
+      `;
+      if (waiting.length >= count) return;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    throw new Error(`Expected ${count} separate blocked admission connections`);
+  }
+
+  it("requires session, canonical Origin, JSON, a UUIDv4 key and valid bounded input", async () => {
+    const email = randomEmail("execution-request-policy");
+    const owner = await registerAccount(email);
+    const jar = await login(email);
+    const { workflowId, publishedVersionId } = await publishedFixture(jar, "Request policy");
+    const path = `/api/workflows/${workflowId}/executions`;
+    const headers = { origin: BASE_URL, "content-type": "application/json", "idempotency-key": crypto.randomUUID() };
+    const body = JSON.stringify({ publishedVersionId });
+    expect((await sendRequest(path, { method: "POST", headers, body })).status).toBe(401);
+    const withoutOrigin = new Headers(headers);
+    withoutOrigin.delete("origin");
+    expect((await jarFetch(jar, path, { method: "POST", headers: withoutOrigin, body })).status).toBe(403);
+    for (const origin of ["null", "https://foreign.invalid", BASE_URL + ".invalid"]) {
+      expect((await admit(jar, workflowId, { headers: { origin, "x-forwarded-host": "foreign.invalid" } })).status).toBe(403);
+    }
+    expect((await admit(jar, workflowId, { headers: { "content-type": "text/plain" } })).status).toBe(415);
+    expect((await admit(jar, workflowId, { key: "00000000-0000-0000-0000-000000000000" })).status).toBe(400);
+    expect((await admit(jar, workflowId, { body: "" })).status).toBe(400);
+    expect((await admit(jar, workflowId, { body: " ".repeat(65_537) })).status).toBe(413);
+    expect((await admit(jar, workflowId, { version: crypto.randomUUID() })).status).toBe(409);
+    const invalid = await ownerDb.workflowPublished.create({
+      data: { workflowId, version: 2, publishedBy: owner.userId, content: { schemaVersion: 1, nodes: [], edges: [] } },
+    });
+    await db.workflow.update({ where: { id: workflowId }, data: { activeVersionId: invalid.id } });
+    expect((await admit(jar, workflowId)).status).toBe(422);
+    expect(await db.workflowExecution.count({ where: { workflowId } })).toBe(0);
+    expect(await db.manualExecutionReceipt.count({ where: { workflowId } })).toBe(0);
+  });
+
+  it("concurrently accepts one key once, replays after completion and republish, and reauthorizes replay", async () => {
+    const email = randomEmail("execution-receipt");
+    const account = await registerAccount(email);
+    const jar = await login(email);
+    const { workflowId, publishedVersionId: version } = await publishedFixture(jar, "Execution receipt");
+    const key = crypto.randomUUID();
+    const duplicateRequests: Promise<Response>[] = [];
+    await ownerDb.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(746041, hashtext(${account.userId}))`;
+      const [lock] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+      duplicateRequests.push(
+        admit(jar, workflowId, { key, version, input: { a: 1, b: true } }),
+        admit(jar, workflowId, { key, version, input: { b: true, a: 1 } }),
+      );
+      await waitForAdmissionWaiters(lock!.pid, 2);
+    });
+    const [first, second] = await Promise.all(duplicateRequests) as [Response, Response];
+    expect([first.status, second.status]).toEqual([202, 202]);
+    const receipt = await first.json();
+    expect(await second.json()).toEqual(receipt);
+    expect(await db.workflowExecution.count({ where: { workflowId } })).toBe(1);
+    expect(await db.manualExecutionReceipt.count({ where: { workflowId } })).toBe(1);
+    const persisted = await db.manualExecutionReceipt.findUniqueOrThrow({ where: { executionId: receipt.executionId } });
+    expect(persisted.expiresAt.getTime() - persisted.acceptedAt.getTime()).toBe(86_400_000);
+    expect((await admit(jar, workflowId, { key, version, input: { a: 2, b: true } })).status).toBe(409);
+
+    await db.workflowExecution.update({ where: { id: receipt.executionId }, data: { status: "COMPLETED" } });
+    expect((await saveDraft(jar, workflowId, [{ ...manualTrigger, position: { x: 3, y: 4 } }], 1)).status).toBe(200);
+    expect((await jarFetch(jar, `/api/workflows/${workflowId}/publish`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ revision: 2 }),
+    })).status).toBe(201);
+    expect(await (await admit(jar, workflowId, { key, version, input: { a: 1, b: true } })).json()).toEqual(receipt);
+    expect((await admit(jar, workflowId, { version })).status).toBe(409);
+    const history = await jarFetch(jar, "/executions");
+    expect(await history.text()).toContain("Execution receipt");
+    const alternateEmail = randomEmail("execution-revoked-alternate");
+    const alternate = await registerAccount(alternateEmail);
+    const alternateJar = await login(alternateEmail);
+    const alternateWorkflow = await publishedFixture(alternateJar, "Unselected workspace");
+    await db.organizationMember.create({ data: { userId: account.userId, organizationId: alternate.organizationId, role: "ADMIN" } });
+    await db.organizationMember.deleteMany({ where: { userId: account.userId, organizationId: account.organizationId } });
+    expect((await admit(jar, workflowId, { key, version, input: { a: 1, b: true } })).status).toBe(401);
+    expect((await admit(jar, alternateWorkflow.workflowId)).status).toBe(401);
+    expect(await db.workflowExecution.count({ where: { workflowId } })).toBe(1);
+  });
+
+  it("rechecks membership after a concurrent uncommitted role change", async () => {
+    const email = randomEmail("execution-revocation-race");
+    const account = await registerAccount(email);
+    const jar = await login(email);
+    const { workflowId, publishedVersionId: version } = await publishedFixture(jar, "Revocation race");
+    let pending!: Promise<Response>;
+    await ownerDb.$transaction(async (tx) => {
+      // Write directly so the test exercises the row lock independently of
+      // the organization advisory lock used by normal membership writers.
+      await tx.organizationMember.update({
+        where: { userId_organizationId: { userId: account.userId, organizationId: account.organizationId } },
+        data: { role: "MEMBER" },
+      });
+      const [lock] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+      pending = admit(jar, workflowId, { version });
+      await waitForAdmissionWaiters(lock!.pid, 1);
+    });
+    expect((await pending).status).toBe(403);
+    expect(await db.manualExecutionReceipt.count({ where: { workflowId } })).toBe(0);
+    expect(await db.workflowExecution.count({ where: { workflowId } })).toBe(0);
+  });
+
+  it("applies the five-run actor cap across workspaces and leaves replay free", async () => {
+    const email = randomEmail("execution-actor-rate");
+    const actor = await registerAccount(email);
+    const jar = await login(email);
+    const own = await publishedFixture(jar, "Actor rate first");
+    const otherEmail = randomEmail("execution-second-workspace");
+    const other = await registerAccount(otherEmail);
+    const otherJar = await login(otherEmail);
+    const foreign = await publishedFixture(otherJar, "Actor rate second");
+    await db.organizationMember.create({ data: { userId: actor.userId, organizationId: other.organizationId, role: "ADMIN" } });
+    const key = crypto.randomUUID();
+    expect((await admit(jar, own.workflowId, { key })).status).toBe(202);
+    for (let i = 0; i < 3; i++) expect((await admit(jar, own.workflowId)).status).toBe(202);
+    expect((await jarFetch(jar, "/api/workspaces/switch", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ organizationId: other.organizationId }),
+    })).status).toBe(200);
+    const outcomes = await Promise.all([admit(jar, foreign.workflowId), admit(jar, foreign.workflowId)]);
+    expect(outcomes.map((result) => result.status).sort()).toEqual([202, 429]);
+    expect(Number(outcomes.find((result) => result.status === 429)?.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect(await db.manualExecutionReceipt.count({ where: { actorId: actor.userId } })).toBe(5);
+    await db.user.update({ where: { id: actor.userId }, data: { activeOrganizationId: actor.organizationId } });
+    expect((await admit(jar, own.workflowId, { key })).status).toBe(202);
+    expect((await admit(jar, own.workflowId)).status).toBe(429);
+    await db.workflowExecution.updateMany({ where: { triggeredById: actor.userId }, data: { nextDispatchAt: new Date("2100-01-01") } });
+  });
+
+  it("serializes workspace limits across actors and workflows, and counts delayed runs", async () => {
+    const email = randomEmail("execution-workspace-rate");
+    const owner = await registerAccount(email);
+    const jar = await login(email);
+    const own = await publishedFixture(jar, "Workspace first workflow");
+    const otherEmail = randomEmail("execution-peer");
+    const peer = await registerAccount(otherEmail);
+    const peerJar = await login(otherEmail);
+    await db.organizationMember.create({ data: { userId: peer.userId, organizationId: owner.organizationId, role: "ADMIN" } });
+    await db.user.update({ where: { id: peer.userId }, data: { activeOrganizationId: owner.organizationId } });
+    const other = await publishedFixture(peerJar, "Workspace second workflow");
+    const baseExecution = {
+      organizationId: owner.organizationId, workflowId: own.workflowId,
+      publishedVersionId: own.publishedVersionId, triggeredById: owner.userId,
+    };
+    await db.workflowExecution.createMany({ data: Array.from({ length: 9 }, () => ({
+      ...baseExecution, wakeAt: new Date("2100-01-01T00:00:00Z"), nextDispatchAt: new Date("2100-01-01T00:00:00Z"),
+      checkpointRevision: 1, checkpoint: { steps: [manualTrigger.id], decisions: [], nextNodeId: null },
+    })) });
+    const activeRace = await Promise.all([admit(jar, own.workflowId), admit(peerJar, other.workflowId)]);
+    expect(activeRace.map((r) => r.status).sort()).toEqual([202, 429]);
+    expect(activeRace.find((r) => r.status === 429)?.headers.get("retry-after")).toBe("30");
+    await db.workflowExecution.updateMany({
+      where: { organizationId: owner.organizationId }, data: { status: "COMPLETED" },
+    });
+    // Seed committed terminal admissions from former actors so only the
+    // workspace's rolling limit can decide this race.
+    const acceptedAt = new Date();
+    for (let i = 0; i < 18; i++) {
+      const actorId = `former-fixture-actor-${Math.floor(i / 5)}`;
+      const execution = await db.workflowExecution.create({ data: { ...baseExecution, status: "COMPLETED" } });
+      await ownerDb.manualExecutionReceipt.create({ data: {
+        organizationId: owner.organizationId, workflowId: own.workflowId, actorId,
+        key: crypto.randomUUID(), payloadDigest: "a".repeat(64), executionId: execution.id,
+        publishedVersionId: own.publishedVersionId, version: 1, acceptedAt,
+        expiresAt: new Date(acceptedAt.getTime() + 86_400_000),
+      } });
+    }
+    const rateRace = await Promise.all([admit(jar, own.workflowId), admit(peerJar, other.workflowId)]);
+    expect(rateRace.map((r) => r.status).sort()).toEqual([202, 429]);
+    expect(await db.manualExecutionReceipt.count({ where: { organizationId: owner.organizationId } })).toBe(20);
+    expect(await db.workflowExecution.count({ where: { organizationId: owner.organizationId, status: "QUEUED" } })).toBe(1);
+    await db.workflowExecution.updateMany({ where: { organizationId: owner.organizationId }, data: { nextDispatchAt: new Date("2100-01-01") } });
+  });
+
+  it("keeps receipt privileges narrow, rolls back failed writes and prunes only expired receipts", async () => {
+    const email = randomEmail("execution-rollback");
+    const account = await registerAccount(email);
+    const jar = await login(email);
+    const { workflowId } = await publishedFixture(jar, "Admission rollback");
+    const [privileges] = await db.$queryRaw<{ read: boolean; insert: boolean; update: boolean; delete: boolean; activeIndex: boolean }[]>`
+      SELECT has_table_privilege(current_user, '"ManualExecutionReceipt"', 'SELECT') AS read,
+        has_table_privilege(current_user, '"ManualExecutionReceipt"', 'INSERT') AS insert,
+        has_table_privilege(current_user, '"ManualExecutionReceipt"', 'UPDATE') AS update,
+        has_table_privilege(current_user, '"ManualExecutionReceipt"', 'DELETE') AS delete,
+        (SELECT indisvalid FROM pg_index WHERE indexrelid = '"WorkflowExecution_manual_active_org_idx"'::regclass) AS "activeIndex"
+    `;
+    expect(privileges).toEqual({ read: true, insert: true, update: false, delete: false, activeIndex: true });
+    const key = crypto.randomUUID();
+    await ownerDb.$transaction(async (tx) => {
+      await tx.$executeRaw`LOCK TABLE "ManualExecutionReceipt" IN SHARE MODE`;
+      const failed = await admit(jar, workflowId, { key });
+      expect(failed.status).toBe(503);
+      expect(await failed.json()).toEqual({ error: "Execution admission is temporarily unavailable." });
+      expect(await db.workflowExecution.count({ where: { workflowId } })).toBe(0);
+      expect(await db.manualExecutionReceipt.count({ where: { workflowId } })).toBe(0);
+    }, { timeout: 6000 });
+    const recovered = await admit(jar, workflowId, { key });
+    expect(recovered.status).toBe(202);
+    const { executionId } = await recovered.json();
+    const redis = new Redis(process.env.REDIS_URL!, { maxRetriesPerRequest: null });
+    const queue = new Queue(WORKFLOW_EXECUTION_QUEUE_NAME, { connection: redis });
+    try {
+      const { dispatchDueWorkflowExecutions } = await import("../../worker/src/execution-reconciler.js");
+      const unavailable = async () => { throw new Error("Disposable Redis delivery failure"); };
+      await db.workflowExecution.update({ where: { id: executionId }, data: { nextDispatchAt: new Date(0) } });
+      expect((await dispatchDueWorkflowExecutions(queue, { enqueue: unavailable })).deferred).toBe(1);
+      expect((await db.workflowExecution.findUniqueOrThrow({ where: { id: executionId } })).status).toBe("QUEUED");
+      expect((await admit(jar, workflowId, { key })).status).toBe(202);
+      await db.workflowExecution.update({ where: { id: executionId }, data: { nextDispatchAt: new Date(0) } });
+      expect((await dispatchDueWorkflowExecutions(queue)).dispatched).toBe(1);
+      expect(await queue.getJob(`workflow-execution-${executionId}-2`)).toBeTruthy();
+    } finally {
+      await (await queue.getJob(`workflow-execution-${executionId}-2`))?.remove();
+      await queue.close();
+      redis.disconnect();
+    }
+    await db.workflowExecution.update({ where: { id: executionId }, data: { status: "COMPLETED" } });
+    await ownerDb.manualExecutionReceipt.update({ where: { executionId }, data: {
+      acceptedAt: new Date(0), expiresAt: new Date(86_400_000),
+    } });
+    expect((await admit(jar, workflowId, { key })).status).toBe(409);
+    const fresh = await admit(jar, workflowId);
+    expect(fresh.status).toBe(202);
+    const freshId = (await fresh.json()).executionId;
+    await db.workflowExecution.update({ where: { id: freshId }, data: { nextDispatchAt: new Date("2100-01-01") } });
+    const prune = readFileSync(new URL("../../../packages/db/prisma/maintenance/prune-manual-execution-receipts.sql", import.meta.url), "utf8");
+    // Restrict this real cleanup command to the test's rows, without touching
+    // receipts left by any independent test run on the disposable database.
+    await ownerDb.$transaction(async (tx) => {
+      await tx.$executeRaw`
+        CREATE TEMP TABLE "ManualExecutionReceipt" ON COMMIT DROP AS
+        SELECT "executionId", "expiresAt" FROM public."ManualExecutionReceipt" WHERE "organizationId" = ${account.organizationId}
+      `;
+      await tx.$executeRaw`
+        INSERT INTO "ManualExecutionReceipt" ("executionId", "expiresAt")
+        SELECT 'fixture-' || n::text, timestamp '1970-01-02'
+        FROM generate_series(1, 500) AS n
+      `;
+      expect(await tx.$executeRawUnsafe(prune)).toBe(500);
+      expect(await tx.$executeRawUnsafe(prune)).toBe(1);
+      const remaining = await tx.$queryRaw<{ executionId: string }[]>`SELECT "executionId" FROM "ManualExecutionReceipt"`;
+      expect(remaining).toEqual([{ executionId: freshId }]);
+    });
+    expect(await db.workflowExecution.count({ where: { workflowId } })).toBe(2);
+  }, 15_000);
+
+  it("admits an eligible published condition and durable delay graph", async () => {
+    const email = randomEmail("execution-supported-graph");
+    await registerAccount(email);
+    const jar = await login(email);
+    const condition = {
+      id: "condition", type: "condition", position: { x: 200, y: 0 },
+      data: { kind: "condition", label: "Condition", description: "",
+        config: { kind: "condition", field: "approved", operator: "equals", value: "true" } },
+    };
+    const delay = {
+      id: "delay", type: "delay", position: { x: 400, y: 0 },
+      data: { kind: "delay", label: "Delay", description: "", config: { kind: "delay", amount: 1, unit: "seconds" } },
+    };
+    const { workflowId } = await publishedFixture(jar, "Eligible condition and delay", [manualTrigger, condition, delay], [
+      { id: "manual-condition", source: manualTrigger.id, target: condition.id },
+      { id: "condition-delay", source: condition.id, sourceHandle: "true", target: delay.id },
+    ]);
+    const response = await admit(jar, workflowId, { input: { approved: true } });
+    expect(response.status).toBe(202);
+    const { executionId } = await response.json();
+    const execution = await db.workflowExecution.update({
+      where: { id: executionId }, data: { nextDispatchAt: new Date("2100-01-01") },
+    });
+    expect(execution.status).toBe("QUEUED");
+  });
+
+  it("captures the active immutable version, completes once, and rejects unsupported nodes", async () => {
     const email = randomEmail("execution-e2e");
     const account = await registerAccount(email);
     const jar = await login(email);
@@ -781,7 +1093,7 @@ describe("manual workflow execution", () => {
     const originalActiveId = versions[1]!.id;
     const capturedSnapshot = versions[1]!.content;
 
-    const enqueue = await jarFetch(jar, `/api/workflows/${workflowId}/executions`, { method: "POST" });
+    const enqueue = await admit(jar, workflowId);
     expect(enqueue.status).toBe(202);
     const accepted = await enqueue.json() as { executionId: string; status: string; version: number };
     expect(accepted).toMatchObject({ status: "QUEUED", version: 2 });
@@ -874,20 +1186,10 @@ describe("manual workflow execution", () => {
         },
       });
       await db.workflow.update({ where: { id: unsupportedWorkflowId }, data: { activeVersionId: unsupportedSnapshot.id } });
-      const failedEnqueue = await jarFetch(jar, `/api/workflows/${unsupportedWorkflowId}/executions`, { method: "POST" });
-      expect(failedEnqueue.status).toBe(202);
-      const failedAccepted = await failedEnqueue.json() as { executionId: string };
-      await db.workflowExecution.update({ where: { id: failedAccepted.executionId }, data: { nextDispatchAt: new Date(0) } });
-      await dispatchDueWorkflowExecutions(queue);
-      const failureDeadline = Date.now() + 10_000;
-      let failed = await db.workflowExecution.findUnique({ where: { id: failedAccepted.executionId } });
-      while (failed?.status !== "FAILED" && Date.now() < failureDeadline) {
-        await new Promise((resolve) => setTimeout(resolve, 50));
-        failed = await db.workflowExecution.findUnique({ where: { id: failedAccepted.executionId } });
-      }
-      expect(failed?.status).toBe("FAILED");
-      expect(failed?.errorCode).toBe("UNSUPPORTED_NODE");
-      expect(failed?.finishedAt).toBeInstanceOf(Date);
+      const failedEnqueue = await admit(jar, unsupportedWorkflowId);
+      expect(failedEnqueue.status).toBe(422);
+      expect(await db.workflowExecution.count({ where: { workflowId: unsupportedWorkflowId } })).toBe(0);
+      expect(await db.manualExecutionReceipt.count({ where: { workflowId: unsupportedWorkflowId } })).toBe(0);
     } finally {
       await worker?.close();
       for (const id of [jobId, duplicateJobId]) {
@@ -910,7 +1212,7 @@ describe("manual workflow execution", () => {
     })).status).toBe(201);
 
     const createExecution = async () => {
-      const response = await jarFetch(jar, `/api/workflows/${workflowId}/executions`, { method: "POST" });
+      const response = await admit(jar, workflowId);
       expect(response.status).toBe(202);
       return (await response.json() as { executionId: string }).executionId;
     };
@@ -979,7 +1281,7 @@ describe("manual workflow execution", () => {
 
   it("evaluates conditions on bounded input and runs only the selected branch", async () => {
     const email = randomEmail("execution-condition");
-    await registerAccount(email);
+    const legacyOwner = await registerAccount(email);
     const jar = await login(email);
     const workflowId = await createWorkflow(jar, "Condition Branch Runner");
     const condition = {
@@ -1015,18 +1317,12 @@ describe("manual workflow execution", () => {
       body: JSON.stringify({ revision: 1 }),
     })).status).toBe(201);
 
-    const invalidInput = await jarFetch(jar, `/api/workflows/${workflowId}/executions`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ input: { score: { expression: "not executed" } } }),
-    });
+    const invalidInput = await admit(jar, workflowId, { input: { score: { expression: "not executed" } } });
     expect(invalidInput.status).toBe(400);
-    const oversizedInput = await jarFetch(jar, `/api/workflows/${workflowId}/executions`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: " ".repeat(65_537),
-    });
+    const oversizedInput = await admit(jar, workflowId, { body: " ".repeat(65_537) });
     expect(oversizedInput.status).toBe(413);
+    expect((await admit(jar, workflowId, { input: { score: 11 } })).status).toBe(422);
+    expect((await admit(jar, workflowId, { input: { score: 5 } })).status).toBe(422);
     expect(await db.workflowExecution.count({ where: { workflowId } })).toBe(0);
 
     const redis = new Redis(process.env.REDIS_URL!, { maxRetriesPerRequest: null });
@@ -1049,13 +1345,12 @@ describe("manual workflow execution", () => {
       await worker.waitUntilReady();
 
       const run = async (score: number) => {
-        const response = await jarFetch(jar, `/api/workflows/${workflowId}/executions`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ input: { score } }),
-        });
-        expect(response.status).toBe(202);
-        const accepted = await response.json() as { executionId: string };
+        // Simulate work queued before hardened admission was deployed.
+        const workflow = await db.workflow.findUniqueOrThrow({ where: { id: workflowId } });
+        const accepted = { executionId: (await db.workflowExecution.create({
+          data: { organizationId: workflow.organizationId, workflowId,
+            publishedVersionId: workflow.activeVersionId!, triggeredById: legacyOwner.userId, input: { score } },
+        })).id };
         const execution = await db.workflowExecution.findUnique({ where: { id: accepted.executionId } });
         expect(execution?.input).toEqual({ score });
         await db.workflowExecution.update({ where: { id: accepted.executionId }, data: { nextDispatchAt: new Date(0) } });

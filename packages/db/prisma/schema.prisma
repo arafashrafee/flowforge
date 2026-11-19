@@ -184,6 +184,7 @@ model WorkflowExecution {
   updatedAt          DateTime                @updatedAt
 
   httpAdmissions HttpAdmission[]
+  manualReceipts ManualExecutionReceipt[]
 
   @@unique([id, organizationId])
   @@index([organizationId, createdAt])
@@ -192,6 +193,26 @@ model WorkflowExecution {
   @@index([status, createdAt])
   @@index([status, nextDispatchAt])
   @@index([status, leaseExpiresAt])
+}
+
+/// Immutable admission receipt. Runtime may read and insert; maintenance prunes expired rows.
+model ManualExecutionReceipt {
+  organizationId     String
+  actorId            String
+  workflowId         String
+  key                String            @db.Uuid
+  payloadDigest      String            @db.Char(64)
+  executionId        String            @unique
+  execution          WorkflowExecution @relation(fields: [executionId, organizationId], references: [id, organizationId], onDelete: Restrict, onUpdate: Restrict)
+  publishedVersionId String
+  version            Int
+  acceptedAt         DateTime          @db.Timestamptz(3)
+  expiresAt          DateTime          @db.Timestamptz(3)
+
+  @@id([organizationId, actorId, workflowId, key])
+  @@index([actorId, acceptedAt])
+  @@index([organizationId, acceptedAt])
+  @@index([expiresAt])
 }
 
 /// Operator writes only. No runtime API or environment enablement.

@@ -106,6 +106,7 @@ export async function setup(): Promise<void> {
       cwd: `${ROOT}/apps/web`,
       env: {
         ...process.env,
+        AUTH_URL: BASE_URL,
         HOST: "127.0.0.1",
         PORT: String(PORT),
         TRUST_PROXY: "false",

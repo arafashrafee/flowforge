@@ -19,14 +19,14 @@ export type OrganizationContext = {
  * trusts client-submitted organization ids or JWT claims: it starts from the
  * verified Auth.js session id and then loads the matching membership row.
  */
-export async function getCurrentOrganizationContext(): Promise<OrganizationContext | null> {
+export async function getCurrentOrganizationContext(requireActiveWorkspace = false): Promise<OrganizationContext | null> {
   // Runtime prefetch can resolve headers before Auth.js generates CSRF randomness.
   // Wait for an actual request before entering the third-party session reader.
   await connection();
   const session = await auth();
   const userId = session?.user?.id;
   if (!userId) return null;
-  return findCurrentContext(userId);
+  return findCurrentContext(userId, requireActiveWorkspace);
 }
 
 export async function requireOrganizationMembership(): Promise<OrganizationContext> {
@@ -47,11 +47,11 @@ export async function requireOrganizationPermission(
 }
 
 /** API-facing variant that returns JSON responses instead of redirects. */
-export async function requireApiOrganizationContext(): Promise<
+export async function requireApiOrganizationContext(options?: { requireActiveWorkspace?: boolean }): Promise<
   | { context: OrganizationContext; response: null }
   | { context: null; response: NextResponse }
 > {
-  const context = await getCurrentOrganizationContext();
+  const context = await getCurrentOrganizationContext(options?.requireActiveWorkspace);
   if (!context) {
     return {
       context: null,

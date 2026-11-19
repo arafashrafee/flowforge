@@ -199,6 +199,7 @@ export type CurrentOrganizationContext = {
  */
 export async function findCurrentOrganizationContext(
   userId: string,
+  requireActiveWorkspace = false,
 ): Promise<CurrentOrganizationContext | null> {
   const user = await db.user.findUnique({
     where: { id: userId },
@@ -210,8 +211,7 @@ export async function findCurrentOrganizationContext(
     user.activeOrganizationId ?? user.organizationId;
   const membership =
     user.memberships.find((row) => row.organizationId === organizationId) ??
-    user.memberships[0] ??
-    null;
+    (requireActiveWorkspace ? null : user.memberships[0] ?? null);
   if (!membership) return null;
 
   return {
