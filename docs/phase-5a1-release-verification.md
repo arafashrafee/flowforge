@@ -61,6 +61,20 @@ Crashpad handler in a separate process group with its database under the
 private scratch directory. No rehearsal Chrome or Crashpad process remained
 after the driver interruption probe. Pre-existing Chrome handlers were preserved.
 
+The follow-up process cleanup checks cover an early browser leader exit
+before the first ownership snapshot, a failed shell wait, a stale browser
+identity, refusal to supervise a command in an unrelated group, a process
+inspection failure during shutdown, and a zero-status exit before smoke
+completion. The early browser exit fixture verifies that cleanup stops the
+independently identified Crashpad process, leaves the unverified helper
+alone, and withholds the pass marker.
+
+All 20 lifecycle regressions passed on the follow-up candidate. The ARM64
+rehearsal used `DOCKER_BUILDKIT=0 DOCKER_DEFAULT_PLATFORM=linux/arm64 bash
+ops/rehearsal/rehearse.sh` with Docker Engine 29.9.3 and disposable project
+`ff-rehearsal-32ea2181973faf54`. It exited 0 after smoke completion, browser
+shutdown, and Docker resource verification.
+
 The 808 application tests, 45 focused tests, three production auth checks,
 lint, typecheck, and production build passed. The production release gates
 below still apply.

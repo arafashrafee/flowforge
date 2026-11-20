@@ -43,13 +43,17 @@ Every invocation generates a new Compose project, credentials, image tag,
 database volume, and browser profile. It starts the existing worker entry
 point, which also runs the reconciler. Redis persistence is disabled to make
 loss of dispatch hints observable. The normal exit and signal handlers close
-the gate, stop verified browser process groups created by the launcher, and
+the gate, stop verified browser processes created by the launcher, and
 remove only the generated Docker project's resources and image tag. Cleanup
 records browser member PIDs, process groups, and start times so it can verify
-ownership if the group leader exits first. A separately detached Crashpad
-process must match both the OS-reported executable and this run's database
-path before it is signaled. Docker
-teardown and resource checks share a 45-second deadline. The optional
+ownership if the group leader exits first. Cleanup refreshes each process's
+identity before signaling its PID. A detached Crashpad process is checked
+independently and must match both the OS-reported executable and this run's
+database path. An unverified group left running blocks a successful result.
+Each managed command runs under a supervisor that can signal only its own
+live process group. The shell requests shutdown through private scratch and
+Docker cleanup requests it through IPC. Docker teardown and resource checks
+share a 45-second deadline. The optional
 `REHEARSAL_DOCKER_CLEANUP_MS` can lower it to at least 100 milliseconds.
 The summary records the project and Docker context. It prints `REHEARSAL PASS`
 after the smoke checks, teardown, and final resource verification succeed.

@@ -74,17 +74,22 @@ export REHEARSAL_CONTROL="$scratch/control"
 export REHEARSAL_BROWSER_TMP="$scratch/browser-tmp"
 export REHEARSAL_BROWSER_PIDS="$scratch/browser-groups"
 
-# Give each long-running command its own process group. Waiting on a background
-# job lets Bash handle a signal sent to the script PID immediately.
+# An isolated supervisor signals only its own live process group.
 set -m
 child=
+launching=0
+smoke_completed=0
+command_stop="$scratch/command-stop"
 run() {
-  local output="$1" errors="$2"
+  local output="$1" errors="$2" result=0
   shift 2
-  "$@" >>"$output" 2>>"$errors" &
+  launching=1
+  node "$config/lifecycle.mjs" command "$command_stop" "$@" >>"$output" 2>>"$errors" &
   child=$!
-  wait "$child"
+  launching=0
+  wait "$child" || result=$?
   child=
+  return "$result"
 }
 
 cleanup() {
@@ -95,27 +100,26 @@ cleanup() {
   cleanup_failed=0
   rm -f -- "$REHEARSAL_CONTROL/admission-open" || status=1
   node "$config/lifecycle.mjs" browser-snapshot >>"$evidence/cleanup.log" 2>&1 || cleanup_failed=1
-  if [[ -n "$child" ]]; then
-    kill -TERM -- "-$child" 2>/dev/null
+  : > "$command_stop" || cleanup_failed=1
+  if [[ "$launching" == 1 ]]; then
+    echo 'Rehearsal was interrupted while the command supervisor was launching.' >>"$evidence/cleanup.log"
+    cleanup_failed=1
   fi
   if [[ -n "$child" ]]; then
-    for ((attempt = 0; attempt < 50; attempt++)); do
-      kill -0 -- "-$child" 2>/dev/null || break
+    for ((attempt = 0; attempt < 100; attempt++)); do
+      kill -0 -- "$child" 2>/dev/null || break
       sleep 0.1
     done
-    if kill -0 -- "-$child" 2>/dev/null; then
-      kill -KILL -- "-$child" 2>/dev/null
-      for ((attempt = 0; attempt < 20; attempt++)); do
-        kill -0 -- "-$child" 2>/dev/null || break
-        sleep 0.05
-      done
-    fi
-    if kill -0 -- "-$child" 2>/dev/null; then
-      echo 'Rehearsal command group still running after shutdown.' >>"$evidence/cleanup.log"
+    if kill -0 -- "$child" 2>/dev/null; then
+      echo 'Rehearsal command supervisor did not finish after shutdown was requested.' >>"$evidence/cleanup.log"
       cleanup_failed=1
     else
       wait "$child"
     fi
+  fi
+  if [[ -e "$command_stop.inspection-failed" ]]; then
+    cat "$command_stop.inspection-failed" >>"$evidence/cleanup.log"
+    cleanup_failed=1
   fi
   rm -f -- "$REHEARSAL_CONTROL/admission-open" "$scratch/rehearsal.dump" || status=1
   node "$config/lifecycle.mjs" browser >>"$evidence/cleanup.log" 2>&1 || cleanup_failed=1
@@ -126,6 +130,10 @@ cleanup() {
   if [[ "$cleanup_failed" != 0 || -e "$scratch" ]]; then
     status=1
     echo "Cleanup incomplete for $REHEARSAL_PROJECT on $context. See $evidence/cleanup.log. Scratch: $scratch." >&2
+  fi
+  if [[ "$status" == 0 && "$smoke_completed" != 1 ]]; then
+    echo 'Rehearsal exited before the smoke checks completed.' >&2
+    status=1
   fi
   if [[ "$status" == 0 ]]; then
     printf '%s\n' 'REHEARSAL PASS' >>"$evidence/summary.log" || status=1
@@ -152,3 +160,4 @@ run "$evidence/browser-install.log" "$evidence/browser-install.log" \
   npm install --userconfig /dev/null --registry https://registry.npmjs.org --prefix "$scratch/browser" --ignore-scripts --no-audit --no-fund --no-package-lock playwright-core@1.58.2
 export REHEARSAL_BROWSER_MODULE="$scratch/browser/node_modules/playwright-core/index.mjs"
 run "$evidence/summary.log" "$evidence/smoke-stderr.log" env TMPDIR="$REHEARSAL_BROWSER_TMP" TMP="$REHEARSAL_BROWSER_TMP" TEMP="$REHEARSAL_BROWSER_TMP" node "$config/smoke.mjs"
+smoke_completed=1
