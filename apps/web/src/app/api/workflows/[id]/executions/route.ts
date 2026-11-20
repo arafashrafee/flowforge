@@ -8,7 +8,15 @@ type RouteContext = { params: Promise<{ id: string }> };
 const paramsSchema = z.object({ id: z.string().uuid() });
 const MAX_EXECUTION_REQUEST_BYTES = 65_536;
 const idempotencyKeyPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const bodySchema = workflowExecutionRequestSchema.extend({ publishedVersionId: z.string().uuid() });
+const bodySchema = workflowExecutionRequestSchema.extend({
+  publishedVersionId: z.string().uuid(),
+  expectedActorId: z.string().uuid(),
+  expectedWorkspaceId: z.string().uuid(),
+});
+const contextChanged = () => NextResponse.json(
+  { error: "Execution context changed. Confirm a new run.", code: "EXECUTION_CONTEXT_CHANGED" },
+  { status: 409 },
+);
 const unavailable = () => NextResponse.json({ error: "Execution admission is temporarily unavailable." }, { status: 503 });
 
 function canonicalOrigin(): string | null {
@@ -101,6 +109,16 @@ export async function POST(request: Request, { params }: RouteContext): Promise<
     const parsedBody = bodySchema.safeParse(body.body);
     if (!parsedBody.success) return NextResponse.json({ error: "Invalid execution request." }, { status: 400 });
 
+    if (parsedBody.data.expectedActorId !== context.userId ||
+        parsedBody.data.expectedWorkspaceId !== context.organizationId) return contextChanged();
+
+    // Browser intents carry a fixed cutoff from the server-rendered editor.
+    // An expired browser intent must not become new admission after pruning.
+    const retryUntil = request.headers.get("execution-retry-until");
+    if (retryUntil !== null && !/^\d{13}$/.test(retryUntil)) {
+      return NextResponse.json({ error: "Invalid execution request." }, { status: 400 });
+    }
+
     const result = await createQueuedWorkflowExecution({
       organizationId: context.organizationId,
       workflowId: parsed.data.id.toLowerCase(),
@@ -108,17 +126,24 @@ export async function POST(request: Request, { params }: RouteContext): Promise<
       key: key.toLowerCase(),
       publishedVersionId: parsedBody.data.publishedVersionId.toLowerCase(),
       input: parsedBody.data.input ?? {},
+      ...(retryUntil !== null ? { retryUntil: Number(retryUntil) } : {}),
     });
     if (result.ok) return NextResponse.json(result.execution, { status: 202 });
     switch (result.reason) {
+      case "context_changed":
+        return contextChanged();
+      case "retry_expired":
+        return NextResponse.json({ error: "Execution retry window ended.", code: "EXECUTION_RETRY_EXPIRED" }, { status: 409 });
+      case "invalid_retry_cutoff":
+        return NextResponse.json({ error: "Invalid execution request." }, { status: 400 });
       case "forbidden":
         return NextResponse.json({ error: "Request forbidden." }, { status: 403 });
       case "not_found":
         return NextResponse.json({ error: "Workflow not found." }, { status: 404 });
       case "version_changed":
-        return NextResponse.json({ error: "The requested version is not active." }, { status: 409 });
+        return NextResponse.json({ error: "The requested version is not active.", code: "EXECUTION_VERSION_CHANGED" }, { status: 409 });
       case "key_conflict":
-        return NextResponse.json({ error: "The execution request key cannot be reused." }, { status: 409 });
+        return NextResponse.json({ error: "The execution request key cannot be reused.", code: "EXECUTION_KEY_CONFLICT" }, { status: 409 });
       case "ineligible":
         return NextResponse.json({ error: "This published version cannot be run." }, { status: 422 });
       case "limited":

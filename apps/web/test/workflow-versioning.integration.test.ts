@@ -20,7 +20,10 @@ const trackedOrganizationIds: string[] = [];
 const trackedWorkflowIds: string[] = [];
 const TEST_PASSWORD = "integration-check-horse-battery";
 
+type IntentContext = { expectedActorId: string; expectedWorkspaceId: string };
+
 class CookieJar {
+  intentContext?: IntentContext;
   private cookies = new Map<string, string>();
   set(name: string, value: string): void { this.cookies.set(name, value); }
   has(name: string): boolean { return this.cookies.has(name); }
@@ -54,7 +57,7 @@ async function jarFetch(jar: CookieJar, path: string, init?: RequestInit): Promi
 
 async function admit(jar: CookieJar, workflowId: string, options: {
   version?: string; input?: Record<string, unknown>; key?: string;
-  headers?: HeadersInit; body?: string;
+  headers?: HeadersInit; body?: string; context?: IntentContext;
 } = {}) {
   const version = options.version ?? (await db.workflow.findUnique({
     where: { id: workflowId }, select: { activeVersionId: true },
@@ -65,7 +68,9 @@ async function admit(jar: CookieJar, workflowId: string, options: {
       origin: BASE_URL, "content-type": "application/json",
       "idempotency-key": options.key ?? crypto.randomUUID(), ...options.headers,
     },
-    body: options.body ?? JSON.stringify({ publishedVersionId: version, input: options.input }),
+    body: options.body ?? JSON.stringify({
+      publishedVersionId: version, input: options.input, ...(options.context ?? jar.intentContext),
+    }),
   });
 }
 
@@ -91,8 +96,7 @@ async function registerAccount(email: string): Promise<{ userId: string; organiz
   return { userId: body.user.id, organizationId: body.user.organizationId };
 }
 
-async function login(email: string): Promise<CookieJar> {
-  const jar = new CookieJar();
+async function login(email: string, jar = new CookieJar()): Promise<CookieJar> {
   const csrf = await jarFetch(jar, "/api/auth/csrf", {
     headers: { "x-forwarded-for": `publish-login-${email}` },
   });
@@ -107,6 +111,13 @@ async function login(email: string): Promise<CookieJar> {
     body: form.toString(),
   });
   if (response.status !== 302) throw new Error(`login failed ${response.status}`);
+  const user = await db.user.findUniqueOrThrow({
+    where: { email },
+    select: { id: true, activeOrganizationId: true, organizationId: true },
+  });
+  jar.intentContext = {
+    expectedActorId: user.id, expectedWorkspaceId: user.activeOrganizationId ?? user.organizationId,
+  };
   return jar;
 }
 
@@ -796,6 +807,35 @@ describe("manual workflow execution", () => {
     return { workflowId, publishedVersionId };
   }
 
+  it("renders the run action only for an active-workspace admin and enables it after publication", async () => {
+    const email = randomEmail("execution-editor-availability");
+    const account = await registerAccount(email);
+    const jar = await login(email);
+    const workflowId = await createWorkflow(jar, "Editor run availability");
+    const path = `/workflows/${workflowId}/edit`;
+    const draft = await jarFetch(jar, path);
+    expect(draft.status).toBe(200);
+    expect(await draft.text()).toContain("Publish a version to run this workflow.");
+
+    expect((await saveDraft(jar, workflowId, [manualTrigger], 1)).status).toBe(200);
+    expect((await jarFetch(jar, `/api/workflows/${workflowId}/publish`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ revision: 1 }),
+    })).status).toBe(201);
+    const published = await jarFetch(jar, path);
+    expect(published.status).toBe(200);
+    const adminHtml = await published.text();
+    expect(adminHtml).toContain("Run workflow</button>");
+    expect(adminHtml).not.toContain("Publish a version to run this workflow.</p>");
+
+    await db.organizationMember.updateMany({
+      where: { userId: account.userId, organizationId: account.organizationId },
+      data: { role: "MEMBER" },
+    });
+    const member = await jarFetch(jar, path);
+    expect(member.status).toBe(200);
+    expect(await member.text()).not.toContain("Run workflow</button>");
+  });
+
   async function waitForAdmissionWaiters(blocker: number, count: number) {
     const deadline = Date.now() + 850;
     while (Date.now() < deadline) {
@@ -816,7 +856,7 @@ describe("manual workflow execution", () => {
     const { workflowId, publishedVersionId } = await publishedFixture(jar, "Request policy");
     const path = `/api/workflows/${workflowId}/executions`;
     const headers = { origin: BASE_URL, "content-type": "application/json", "idempotency-key": crypto.randomUUID() };
-    const body = JSON.stringify({ publishedVersionId });
+    const body = JSON.stringify({ publishedVersionId, expectedActorId: owner.userId, expectedWorkspaceId: owner.organizationId });
     expect((await sendRequest(path, { method: "POST", headers, body })).status).toBe(401);
     const withoutOrigin = new Headers(headers);
     withoutOrigin.delete("origin");
@@ -884,6 +924,88 @@ describe("manual workflow execution", () => {
     expect(await db.workflowExecution.count({ where: { workflowId } })).toBe(1);
   });
 
+  it("rejects a stale retry after another admin signs in using the same browser", async () => {
+    const firstEmail = randomEmail("execution-intent-first");
+    const first = await registerAccount(firstEmail);
+    const secondEmail = randomEmail("execution-intent-second");
+    const second = await registerAccount(secondEmail);
+    await db.organizationMember.create({
+      data: { userId: second.userId, organizationId: first.organizationId, role: "ADMIN" },
+    });
+    await db.user.update({ where: { id: second.userId }, data: { activeOrganizationId: first.organizationId } });
+
+    const browser = await login(firstEmail);
+    const { workflowId, publishedVersionId: version } = await publishedFixture(browser, "Account-bound execution");
+    const intent = {
+      key: crypto.randomUUID(), version,
+      context: { expectedActorId: first.userId, expectedWorkspaceId: first.organizationId },
+    };
+    // Keep the HTTP status only. The original receipt is recovered by replay.
+    expect((await admit(browser, workflowId, intent)).status).toBe(202);
+    const original = await db.manualExecutionReceipt.findFirstOrThrow({ where: { workflowId } });
+    const queued = () => db.workflowExecution.findMany({
+      where: { workflowId },
+      select: { id: true, triggeredById: true, status: true, nextDispatchAt: true, dispatchAttempts: true },
+    });
+    const before = await queued();
+    expect(before).toEqual([expect.objectContaining({
+      id: original.executionId, triggeredById: first.userId, status: "QUEUED", nextDispatchAt: expect.any(Date),
+    })]);
+
+    await login(secondEmail, browser);
+    const stale = await admit(browser, workflowId, intent);
+    expect(stale.status).toBe(409);
+    expect(await stale.json()).toMatchObject({ code: "EXECUTION_CONTEXT_CHANGED" });
+    expect(await queued()).toEqual(before);
+    expect(await db.manualExecutionReceipt.findMany({ where: { workflowId } })).toEqual([original]);
+
+    await login(firstEmail, browser);
+    const replay = await admit(browser, workflowId, intent);
+    expect(replay.status).toBe(202);
+    expect(await replay.json()).toMatchObject({ executionId: original.executionId });
+    expect(await queued()).toEqual(before);
+
+    await login(secondEmail, browser);
+    const newKey = crypto.randomUUID();
+    const newRun = await admit(browser, workflowId, { key: newKey, version });
+    expect(newRun.status).toBe(202);
+    const secondReceipt = await db.manualExecutionReceipt.findFirstOrThrow({ where: { workflowId, key: newKey } });
+    expect(secondReceipt.actorId).toBe(second.userId);
+    expect(secondReceipt.executionId).not.toBe(original.executionId);
+    expect(await queued()).toHaveLength(2);
+    // Later reconciler tests deliberately inspect the entire due queue.
+    await db.workflowExecution.updateMany({
+      where: { workflowId }, data: { nextDispatchAt: new Date("2100-01-01") },
+    });
+  });
+
+  it("rejects stale workspace intent after a concurrent workspace switch", async () => {
+    const email = randomEmail("execution-workspace-intent");
+    const first = await registerAccount(email);
+    const browser = await login(email);
+    const next = await registerAccount(randomEmail("execution-workspace-next"));
+    await db.organizationMember.create({
+      data: { userId: first.userId, organizationId: next.organizationId, role: "ADMIN" },
+    });
+    const { workflowId, publishedVersionId: version } = await publishedFixture(browser, "Workspace-bound execution");
+    const intent = { key: crypto.randomUUID(), version };
+    let pending!: Promise<Response>;
+    await ownerDb.$transaction(async (tx) => {
+      await tx.user.update({ where: { id: first.userId }, data: { activeOrganizationId: next.organizationId } });
+      const [lock] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+      pending = admit(browser, workflowId, intent);
+      await waitForAdmissionWaiters(lock!.pid, 1);
+    });
+    for (const result of [await pending, await admit(browser, workflowId, intent)]) {
+      expect(result.status).toBe(409);
+      expect(await result.json()).toMatchObject({ code: "EXECUTION_CONTEXT_CHANGED" });
+    }
+    const missing = await admit(browser, workflowId, { body: JSON.stringify({ publishedVersionId: version }) });
+    expect(missing.status).toBe(400);
+    expect(await db.workflowExecution.count({ where: { workflowId } })).toBe(0);
+    expect(await db.manualExecutionReceipt.count({ where: { workflowId } })).toBe(0);
+  });
+
   it("rechecks membership after a concurrent uncommitted role change", async () => {
     const email = randomEmail("execution-revocation-race");
     const account = await registerAccount(email);
@@ -923,7 +1045,11 @@ describe("manual workflow execution", () => {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ organizationId: other.organizationId }),
     })).status).toBe(200);
-    const outcomes = await Promise.all([admit(jar, foreign.workflowId), admit(jar, foreign.workflowId)]);
+    const selectedContext = { expectedActorId: actor.userId, expectedWorkspaceId: other.organizationId };
+    const outcomes = await Promise.all([
+      admit(jar, foreign.workflowId, { context: selectedContext }),
+      admit(jar, foreign.workflowId, { context: selectedContext }),
+    ]);
     expect(outcomes.map((result) => result.status).sort()).toEqual([202, 429]);
     expect(Number(outcomes.find((result) => result.status === 429)?.headers.get("retry-after"))).toBeGreaterThan(0);
     expect(await db.manualExecutionReceipt.count({ where: { actorId: actor.userId } })).toBe(5);
@@ -940,9 +1066,9 @@ describe("manual workflow execution", () => {
     const own = await publishedFixture(jar, "Workspace first workflow");
     const otherEmail = randomEmail("execution-peer");
     const peer = await registerAccount(otherEmail);
-    const peerJar = await login(otherEmail);
     await db.organizationMember.create({ data: { userId: peer.userId, organizationId: owner.organizationId, role: "ADMIN" } });
     await db.user.update({ where: { id: peer.userId }, data: { activeOrganizationId: owner.organizationId } });
+    const peerJar = await login(otherEmail);
     const other = await publishedFixture(peerJar, "Workspace second workflow");
     const baseExecution = {
       organizationId: owner.organizationId, workflowId: own.workflowId,
@@ -1385,5 +1511,104 @@ describe("manual workflow execution", () => {
       await queue.close();
       redis.disconnect();
     }
+  });
+});
+
+describe("manual run on the workflow editor", () => {
+  it("renders the eligible published version for the active admin and safely replays the browser intent", async () => {
+    const email = randomEmail("editor-manual-run");
+    const account = await registerAccount(email);
+    const jar = await login(email);
+    const create = await jarFetch(jar, "/api/workflows", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "Manual Run Editor" }),
+    });
+    expect(create.status).toBe(201);
+    const { workflow } = await create.json() as { workflow: { id: string } };
+    trackedWorkflowIds.push(workflow.id);
+    const editor = () => jarFetch(jar, `/workflows/${workflow.id}/edit`);
+
+    const draftEditor = await editor();
+    expect(draftEditor.status).toBe(200);
+    expect(await draftEditor.text()).toContain("Publish a version to run this workflow.");
+
+    const trigger = {
+      id: "trigger",
+      type: "manualTrigger",
+      position: { x: 0, y: 0 },
+      data: {
+        kind: "manualTrigger", label: "Trigger", description: "",
+        config: { kind: "manualTrigger", label: "Trigger", description: "" },
+      },
+    };
+    const outbound = {
+      id: "http",
+      type: "httpRequest",
+      position: { x: 120, y: 0 },
+      data: {
+        kind: "httpRequest", label: "Send request", description: "",
+        config: { kind: "httpRequest", method: "GET", url: "https://example.com", headers: [], body: "" },
+      },
+    };
+    const publish = (revision: number) => jarFetch(jar, `/api/workflows/${workflow.id}/publish`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ revision }),
+    });
+
+    expect((await saveDraft(jar, workflow.id, [trigger, outbound], 1, [
+      { id: "trigger-http", source: trigger.id, target: outbound.id },
+    ])).status).toBe(200);
+    expect((await publish(1)).status).toBe(201);
+    expect(await (await editor()).text()).toContain("This published version cannot be run manually.");
+
+    expect((await saveDraft(jar, workflow.id, [trigger], 1)).status).toBe(200);
+    expect((await publish(2)).status).toBe(201);
+    const version = await db.workflowPublished.findUniqueOrThrow({
+      where: { workflowId_version: { workflowId: workflow.id, version: 2 } },
+    });
+    const publishedEditor = await editor();
+    expect(publishedEditor.status).toBe(200);
+    const html = await publishedEditor.text();
+    expect(html).toContain("Run workflow</button>");
+    expect(html).toContain(version.id);
+    expect(html).toContain(account.userId);
+    expect(html).toContain(account.organizationId);
+
+    const key = crypto.randomUUID();
+    const headers = { "execution-retry-until": String(Date.now() + 60_000) };
+    const intent = { version: version.id, key, headers };
+    const accepted = await admit(jar, workflow.id, intent);
+    expect(accepted.status).toBe(202);
+    const receipt = await accepted.json();
+    const replay = await admit(jar, workflow.id, intent);
+    expect(replay.status).toBe(202);
+    expect(await replay.json()).toEqual(receipt);
+    await ownerDb.manualExecutionReceipt.deleteMany({ where: { workflowId: workflow.id, key } });
+    const expired = await admit(jar, workflow.id, {
+      ...intent, headers: { "execution-retry-until": String(Date.now() - 1) },
+    });
+    expect(expired.status).toBe(409);
+    expect(await expired.json()).toMatchObject({ code: "EXECUTION_RETRY_EXPIRED" });
+    expect((await admit(jar, workflow.id, {
+      ...intent, headers: { "execution-retry-until": String(Date.now() + 86_400_000) },
+    })).status).toBe(400);
+    expect(await db.workflowExecution.count({ where: { workflowId: workflow.id } })).toBe(1);
+
+    const other = await registerAccount(randomEmail("editor-other-workspace"));
+    await db.user.update({ where: { id: account.userId }, data: { activeOrganizationId: other.organizationId } });
+    const fallbackEditor = await editor();
+    expect(fallbackEditor.status).toBe(200);
+    expect(await fallbackEditor.text()).not.toContain("Run workflow</button>");
+    await db.user.update({ where: { id: account.userId }, data: { activeOrganizationId: account.organizationId } });
+    await db.organizationMember.updateMany({
+      where: { userId: account.userId, organizationId: account.organizationId },
+      data: { role: "MEMBER" },
+    });
+    const memberEditor = await editor();
+    expect(memberEditor.status).toBe(200);
+    expect(await memberEditor.text()).not.toContain("Run workflow</button>");
+    expect((await admit(jar, workflow.id, intent)).status).toBe(403);
   });
 });

@@ -6,6 +6,8 @@ import { workflowDraftPayloadSchema, type WorkflowDraftContent } from "@/lib/wor
 
 import { WorkflowEditor } from "@/components/workflows/workflow-editor";
 
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+
 beforeAll(() => {
   if (!globalThis.ResizeObserver) {
     class ResizeObserverMock {

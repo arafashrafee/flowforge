@@ -623,6 +623,7 @@ function WorkflowEditorInner({
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
       if (event.target instanceof HTMLElement) {
+        if (event.target.closest('[role="dialog"]')) return;
         const tagName = event.target.tagName.toLowerCase();
         if (tagName === "input" || tagName === "textarea" || tagName === "select") return;
         if (event.target.isContentEditable) return;
@@ -929,7 +930,7 @@ function ConfigPanel({
             onFocus={onFocus}
             onBlur={onBlur}
           />
-          <p className="text-xs text-muted-foreground">Execution starts manually in a later phase.</p>
+          <p className="text-xs text-muted-foreground">Starts this workflow when an admin runs its published version.</p>
         </label>
       ) : null}
 
