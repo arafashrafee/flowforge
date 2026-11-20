@@ -1,0 +1,154 @@
+{
+  "phase": "3B3E-B2 A0.3",
+  "research_date": "2026-11-17",
+  "status": "BLOCKED",
+  "acquisition_decision": "NO_GO",
+  "enabled": false,
+  "baseline_head": "c7e287ba74048cbdd264a87d62ca0780ca119f36",
+  "operator_approval": false,
+  "candidate": {
+    "publisher_claim": "Python Software Foundation",
+    "python_version": "3.15.2",
+    "release_date_claim": "2026-10-25",
+    "distribution": "python.org macOS universal2 installer",
+    "selected_architecture": "arm64",
+    "selected_interpreter": "GIL-enabled; not free-threaded",
+    "package": "python-3.15.2-macos11.pkg",
+    "python_support_claim": "3.15 bugfix; scheduled EOL 2031-10",
+    "openssl_recipe_version_claim": "3.5.9",
+    "openssl_installed_version": null,
+    "openssl_branch_support_claim": "3.5 LTS until 2030-04-08",
+    "openssl_source_recipe_sha256_claim": "603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a",
+    "binary_to_recipe_equivalence": "NOT_VERIFIED",
+    "macos_binary_sbom": null,
+    "freshness": "BLOCKED: recipe predates OpenSSL 3.5.10 fixes; exact advisory applicability/backport disposition missing"
+  },
+  "artifacts": [
+    {
+      "url": "https://www.python.org/ftp/python/3.15.2/python-3.15.2-macos11.pkg",
+      "host": "www.python.org",
+      "type": "UNTRUSTED_INSTALLER_INPUT_NOT_EXECUTED",
+      "published_size_bytes": 81894859,
+      "response_body_cap_bytes": 81894859,
+      "published_sha256": "2c6104475535b720b45774c68b0dfc9fcca2235353cf9ff81e05488f89845396",
+      "observed_sha256": null,
+      "deadline_seconds": 120,
+      "status": "OFFICIAL_PAGE_CLAIM_NOT_ACQUIRED"
+    },
+    {
+      "url": "https://www.python.org/ftp/python/3.15.2/python-3.15.2-macos11.pkg.sigstore",
+      "host": "www.python.org",
+      "type": "UNTRUSTED_SIGNATURE_BUNDLE",
+      "published_size_bytes": 7130,
+      "response_body_cap_bytes": 2097152,
+      "published_sha256": null,
+      "observed_sha256": null,
+      "deadline_seconds": 30,
+      "status": "OFFICIAL_PAGE_CLAIM_NOT_ACQUIRED"
+    }
+  ],
+  "trust": {
+    "published_sigstore_identity": "hugo@python.org",
+    "published_oidc_issuer": "https://github.com/login/oauth",
+    "independent_identity_authentication": null,
+    "verifier_version_and_hash": null,
+    "verifier_dependency_lock": null,
+    "offline_verifier_argv": null,
+    "fulcio_rekor_tuf_trusted_roots_versions_hashes_expiry": null,
+    "transparency_checkpoint_and_inclusion": null,
+    "independent_psf_apple_signing_identity_and_roots": null,
+    "notarization_timestamp_revocation_disposition": null,
+    "transport_path_version_hash_and_policy_evidence": null,
+    "custom_ca_bundle_provenance_hash_and_root_fingerprints": null,
+    "package_signature_verification": "NOT_RUN",
+    "sigstore_verification": "NOT_RUN",
+    "exclusive_native_root_exclusion": "NOT_PROVEN",
+    "general_auxiliary_fetch_exclusion": "NOT_PROVEN"
+  },
+  "transfer_policy": {
+    "order": "Bundle only after G0 approval; prefer authenticated digest-only verification before any installer payload acquisition; freshness must pass separately",
+    "attempts_per_artifact": 1,
+    "automatic_retries": 0,
+    "resume": false,
+    "redirects": false,
+    "proxies": false,
+    "tls_certificate_and_hostname_verification": true,
+    "exclusive_custom_ca_required": true,
+    "auxiliary_fetch_forbidden": true,
+    "http_status_required": 200,
+    "connect_timeout_seconds": 10,
+    "exact_resolved_destination_mapping": null,
+    "ipv4_ipv6_destination_validation": "REQUIRED_BEFORE_TRANSFER",
+    "fail_after_first_error": true,
+    "retain_successful_and_partial_bytes": true,
+    "source_or_other_dependency_acquisition": false
+  },
+  "future_commands_not_authorized": {
+    "prerequisite": "G0 plus independent operator transfer approval; all null transport/CA/verifier/root inputs must be resolved. Placeholders are not selected tools.",
+    "package_argv": [
+      "/usr/bin/env", "-i", "CURL_SSL_BACKEND=openssl", "${A03_TRANSFER_CLIENT}",
+      "--disable", "--globoff", "--proxy", "", "--noproxy", "*", "--proto", "=https",
+      "--no-ca-native", "--cacert", "${A03_CA_FILE}", "--capath", "${A03_EMPTY_CA_DIR}",
+      "--max-redirs", "0", "--retry", "0", "--connect-timeout", "10", "--max-time", "120",
+      "--max-filesize", "81894859", "--silent", "--show-error", "--fail",
+      "--dump-header", "${A03_EVIDENCE}/package.headers", "--write-out", "%{json}",
+      "--output", "${A03_EVIDENCE}/python-3.15.2-macos11.pkg", "--url",
+      "https://www.python.org/ftp/python/3.15.2/python-3.15.2-macos11.pkg"
+    ],
+    "bundle_argv": [
+      "/usr/bin/env", "-i", "CURL_SSL_BACKEND=openssl", "${A03_TRANSFER_CLIENT}",
+      "--disable", "--globoff", "--proxy", "", "--noproxy", "*", "--proto", "=https",
+      "--no-ca-native", "--cacert", "${A03_CA_FILE}", "--capath", "${A03_EMPTY_CA_DIR}",
+      "--max-redirs", "0", "--retry", "0", "--connect-timeout", "10", "--max-time", "30",
+      "--max-filesize", "2097152", "--silent", "--show-error", "--fail",
+      "--dump-header", "${A03_EVIDENCE}/bundle.headers", "--write-out", "%{json}",
+      "--output", "${A03_EVIDENCE}/python-3.15.2-macos11.pkg.sigstore", "--url",
+      "https://www.python.org/ftp/python/3.15.2/python-3.15.2-macos11.pkg.sigstore"
+    ],
+    "signature_cli_shape_only": [
+      "${A03_VERIFIER_PYTHON}", "-I", "-B", "-m", "sigstore", "verify", "identity", "--offline",
+      "--bundle", "${A03_EVIDENCE}/python-3.15.2-macos11.pkg.sigstore",
+      "--cert-identity", "hugo@python.org", "--cert-oidc-issuer", "https://github.com/login/oauth",
+      "${A03_EVIDENCE}/python-3.15.2-macos11.pkg"
+    ],
+    "digest_only_final_argument": "sha256:2c6104475535b720b45774c68b0dfc9fcca2235353cf9ff81e05488f89845396",
+    "digest_only_minimum_sigstore_python_claim": "3.3.0; actual version not selected",
+    "signature_cli_warning": "Review specimen only. Offline option documented; selected verifier/version/cached-root closure and no-network behavior remain unverified. Do not execute."
+  },
+  "acceptance_gates": {
+    "G0": "Independent freshness and transport/verifier/roots/CA trust approval",
+    "G1": "Exact quarantined inputs plus complete cryptographic signature/digest chain",
+    "G2": "Authenticated package/dependency/script inspection and separate scoped install approval",
+    "G3": "Actual arm64 GIL runtime and library/provider/config identity closure",
+    "G4": "Separately approved offline tests reusing prior 25-case design; native control NOT TESTED unless independently established",
+    "G5": "Accepted exclusive-anchor/no-aux-fetch evidence and exact URL/connection/HTTP/budget/no-replay controls before separate Node metadata approval"
+  },
+  "existing_evidence": {
+    "historical_python_tls_script_sha256": "f31230189e191ff290b0790e126590c8f7af698f76ca570c58310fd59151ad9b",
+    "current_python_tls_script_path": "scripts/b2-offline-python-tls-host-test.py",
+    "current_python_tls_script_sha256": "6df5cbbe87a212df45b9f7e8f3cf877e3366446b1ca94399513488d67ae311ae",
+    "current_python_tls_runtime_test_status": "NOT_RUN; import-safe refactor statically checked only",
+    "python_tls_inventory_sha256": "6ad8c2c3f31548c59e4395ad73e3626edd8e419676a49353669aa54cb49ff49a",
+    "historical_python_tls_result": "25/25 PASS_FUNCTIONAL_ONLY; 304 entries verified; old tested script revision and runtime only; not the current script",
+    "native_keychain_control": "NOT_TESTED",
+    "debian_security_inrelease_valid_until": "2026-11-22T22:18:18Z",
+    "debian_refresh_requires_separate_authorization": true,
+    "node_metadata_targets": [
+      "https://keys.openpgp.org/vks/v1/by-fingerprint/5BE8A3F6C8A5C01D106C0AD820B1A390B168D356",
+      "https://nodejs.org/dist/v22.23.5/SHASUMS256.txt.asc"
+    ],
+    "node_target_status": "UNTRUSTED_NOT_ATTEMPTED; no key import or trust acceptance"
+  },
+  "sources": [
+    "https://www.python.org/downloads/macos/",
+    "https://www.python.org/downloads/release/python-3152/",
+    "https://www.python.org/ftp/python/3.15.2/",
+    "https://devguide.python.org/versions/",
+    "https://raw.githubusercontent.com/python/cpython/v3.15.2/Mac/BuildScript/build-installer.py",
+    "https://www.python.org/downloads/metadata/sigstore/",
+    "https://docs.python.org/3.15/using/mac.html",
+    "https://openssl-library.org/policies/releasestrat/index.html",
+    "https://openssl-library.org/news/vulnerabilities/index.html"
+  ],
+  "next_gate": "Operator-managed offline handoff of exact candidate metadata-only bundle, authenticated verifier/root manifest, signed-digest verification evidence and security disposition from an already trusted system; no installer payload, execution or recursive bootstrap. Incomplete packet remains BLOCKED."
+}

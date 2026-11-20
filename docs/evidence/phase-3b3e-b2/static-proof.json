@@ -1,0 +1,10 @@
+{
+  "all_groups_satisfied": true,
+  "all_packages_reachable_from_roots": true,
+  "all_selected_highest_retained_versions": true,
+  "downloaded_packages_executed": false,
+  "final_groups": 256,
+  "provider_and_conflict_checks": 8,
+  "reverse_vectors": 13,
+  "version_vectors": 13
+}
