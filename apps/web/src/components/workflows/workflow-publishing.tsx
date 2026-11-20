@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import type { WorkflowDraftContent } from "@/lib/workflows/draft-schema";
 
 type Version = {
@@ -25,6 +26,7 @@ type Props = {
 const buttonClass = "rounded-xl border border-border px-3 py-2 text-sm disabled:opacity-50";
 
 export function WorkflowPublishing({ workflowId, revision, blockedReason, canPublish, canWrite, hasUnsavedChanges, onConflict, onRestored }: Props) {
+  const router = useRouter();
   const [publishing, setPublishing] = useState(false);
   const publishLock = useRef(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -91,6 +93,7 @@ export function WorkflowPublishing({ workflowId, revision, blockedReason, canPub
       const result = await response.json() as { version?: number; error?: string; currentRevision?: number };
       if (response.status === 409) onConflict(result.currentRevision);
       if (!response.ok) throw new Error(result.error ?? "Could not publish workflow. Try again.");
+      router.refresh();
       setNotice(`Published version ${result.version}.`);
       setOpen(true);
       await loadHistory();
@@ -127,6 +130,7 @@ export function WorkflowPublishing({ workflowId, revision, blockedReason, canPub
         });
         const result = await response.json() as { activeVersionId?: string; error?: string };
         if (!response.ok || !result.activeVersionId) throw new Error(result.error ?? "Could not activate this version.");
+        router.refresh();
         setActiveVersionId(result.activeVersionId);
         setNotice(`Version ${confirmation.version.version} is now active.`);
       }

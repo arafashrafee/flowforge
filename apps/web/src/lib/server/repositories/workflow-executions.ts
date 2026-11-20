@@ -108,11 +108,13 @@ type ManualExecutionRequest = {
   key: string;
   publishedVersionId: string;
   input: WorkflowExecutionInput;
+  retryUntil?: number;
 };
 
 type AdmissionResult =
   | { ok: true; execution: { executionId: string; status: "QUEUED"; version: number; idempotencyExpiresAt: string } }
-  | { ok: false; reason: "forbidden" | "not_found" | "version_changed" | "key_conflict" | "ineligible" }
+  | { ok: false; reason: "forbidden" | "not_found" | "version_changed" | "key_conflict" | "ineligible" | "context_changed" }
+  | { ok: false; reason: "retry_expired" | "invalid_retry_cutoff" }
   | { ok: false; reason: "limited"; retryAfter: number };
 
 function executionReceipt(row: { executionId: string; version: number; expiresAt: Date }): AdmissionResult {
@@ -154,6 +156,16 @@ export async function createQueuedWorkflowExecution(request: ManualExecutionRequ
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${organizationId})::bigint)`;
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${workflowId})::bigint)`;
 
+    // Lock the authenticated user's workspace selection before checking
+    // membership and receipts. A concurrent workspace update is either
+    // visible here or waits for this transaction to finish.
+    const [activeActor] = await tx.$queryRaw<{ id: string }[]>`
+      SELECT "id" FROM "User"
+      WHERE "id" = ${actorId} AND COALESCE("activeOrganizationId", "organizationId") = ${organizationId}
+      FOR SHARE
+    `;
+    if (!activeActor) return { ok: false, reason: "context_changed" };
+
     // SHARE conflicts with role UPDATE and membership DELETE, including
     // writers that do not participate in the advisory lock convention.
     const [membership] = await tx.$queryRaw<{ role: string }[]>`
@@ -166,6 +178,14 @@ export async function createQueuedWorkflowExecution(request: ManualExecutionRequ
     const [clock] = await tx.$queryRaw<{ now: Date }[]>`SELECT clock_timestamp()::timestamptz(3) AS now`;
     if (!clock) throw new Error("Execution admission clock unavailable");
     const now = clock.now;
+    // Use the same clock as receipt expiry. Leave time for the transaction
+    // to finish before an otherwise replayable receipt can be pruned.
+    if (request.retryUntil !== undefined) {
+      if (request.retryUntil <= now.getTime()) return { ok: false, reason: "retry_expired" };
+      if (request.retryUntil > now.getTime() + RECEIPT_TTL_MS - 30_000) {
+        return { ok: false, reason: "invalid_retry_cutoff" };
+      }
+    }
     const previous = await tx.manualExecutionReceipt.findUnique({
       where: { organizationId_actorId_workflowId_key: scope },
     });

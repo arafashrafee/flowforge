@@ -1,4 +1,5 @@
 import { db, Prisma, type Workflow, type WorkflowDraft, type WorkflowPublished } from "@flowforge/db";
+import { isEligibleManualExecutionGraph } from "@flowforge/validation";
 
 export type WorkflowInput = {
   name: string;
@@ -37,6 +38,17 @@ export async function findWorkflowForOrganization(
     where: { id: workflowId, organizationId },
     include: { draft: true },
   });
+}
+
+export async function findManualExecutionVersion(organizationId: string, workflowId: string) {
+  const workflow = await db.workflow.findFirst({
+    where: { id: workflowId, organizationId },
+    select: { activeVersion: { select: { id: true, workflowId: true, version: true, content: true } } },
+  });
+  const version = workflow?.activeVersion;
+  if (!version || version.workflowId !== workflowId || !isEligibleManualExecutionGraph(version.content)) return null;
+  // Begin the retry window before the first submission can reach admission.
+  return { id: version.id, number: version.version, retryUntil: Date.now() + (24 * 60 - 1) * 60_000 };
 }
 
 export async function createWorkflowForOrganization(

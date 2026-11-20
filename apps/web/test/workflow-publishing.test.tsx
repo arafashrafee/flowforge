@@ -3,6 +3,9 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WorkflowPublishing } from "@/components/workflows/workflow-publishing";
 
+const refresh = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
+
 const props = { workflowId: "workflow-a", revision: 4, blockedReason: null, canPublish: true, canWrite: true, hasUnsavedChanges: false, onConflict: vi.fn(), onRestored: vi.fn() };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
@@ -14,6 +17,7 @@ describe("WorkflowPublishing", () => {
     render(<WorkflowPublishing {...props} />);
     await userEvent.click(screen.getByRole("button", { name: "Publish workflow" }));
     expect(await screen.findByText("Published version 2.")).toBeInTheDocument();
+    expect(refresh).toHaveBeenCalledOnce();
     expect(await screen.findByRole("button", { name: "View version 2" })).toBeInTheDocument();
     expect(fetchMock).toHaveBeenNthCalledWith(1, "/api/workflows/workflow-a/publish", expect.objectContaining({ method: "POST", body: JSON.stringify({ revision: 4 }) }));
   });
@@ -91,6 +95,7 @@ describe("WorkflowPublishing", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Activate version" }));
     expect(await screen.findByText(/changes the live version pointer/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Confirm activate" }));
+    expect(refresh).toHaveBeenCalledOnce();
     expect(await screen.findByText("Version 1 is now active.")).toBeInTheDocument();
     expect(screen.getByLabelText("Version 1 is active")).toBeInTheDocument();
     expect(fetchMock).toHaveBeenNthCalledWith(2, "/api/workflows/workflow-a/versions/1/activate", expect.objectContaining({ body: JSON.stringify({ expectedActiveVersionId: "v2" }) }));
