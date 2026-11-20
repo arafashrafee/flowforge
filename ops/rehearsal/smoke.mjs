@@ -5,8 +5,12 @@ import { closeSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync }
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
+import { closeBrowser, rememberBrowsers } from "./lifecycle.mjs";
 
 const env = process.env;
+for (const name of ["SELENIUM_REMOTE_URL", "SELENIUM_REMOTE_CAPABILITIES", "SELENIUM_REMOTE_HEADERS"]) {
+  assert(!(name in env), name + " is set. Clear remote configuration to use a local browser.");
+}
 const origin = new URL(env.REHEARSAL_ORIGIN);
 const project = env.REHEARSAL_PROJECT;
 assert.match(project, /^ff-rehearsal-[a-f0-9]{16}$/);
@@ -285,13 +289,14 @@ async function restartWeb(disabled) {
 
 async function startWorker() {
   compose("up", "-d", "--no-deps", "worker");
+  let ttl;
   await until("BullMQ worker/reconciler heartbeat", () => {
-    const ttl = Number(compose("exec", "-T", "redis", "redis-cli", "PTTL", "flowforge:worker:health"));
+    ttl = Number(compose("exec", "-T", "redis", "redis-cli", "PTTL", "flowforge:worker:health"));
     return ttl > 0 && ttl <= 90_000;
   });
   const health = JSON.parse(compose("exec", "-T", "redis", "redis-cli", "GET", "flowforge:worker:health"));
   assert(health.workerId);
-  console.log("Worker heartbeat present with bounded TTL");
+  console.log("Worker heartbeat TTL: " + ttl + " ms");
   return health.workerId;
 }
 
@@ -355,9 +360,9 @@ async function verifyBoundaryAndRun(browser) {
   await switchWorkspace(admin, second.workspace);
   const wrongWorkspace = await admit(admin.api, accepted.request, 409, "same-account workspace switch");
   assert.equal((await wrongWorkspace.json()).code, "EXECUTION_CONTEXT_CHANGED");
-  assert(!(await (await admin.api.get("/executions")).text()).includes(workflow.name), "Foreign execution leaked into history");
+  assert(!(await historyFor(admin)).includes(workflow.name), "Foreign execution leaked into history");
   await switchWorkspace(admin, admin.workspace);
-  assert((await (await admin.api.get("/executions")).text()).includes(workflow.name));
+  assert((await historyFor(admin)).includes(workflow.name));
   assert.equal(receiptCount(workflow.id), "1");
 
   const outbound = await publish(admin, "Rehearsal denied HTTP", {
@@ -367,7 +372,7 @@ async function verifyBoundaryAndRun(browser) {
   assert.equal(receiptCount(outbound.id), "0");
   assert.equal(db('SELECT count(*) FROM "HttpAdmission";'), "0");
   console.log("Browser create/publish/confirm/history, HTTP gate, identity, Origin and replay checks passed");
-  return { admin, second, workflow, initialWorker };
+  return { admin, second, member, workflow, initialWorker };
 }
 
 async function recoverWorkerAndRedis({ admin, workflow, initialWorker }) {
@@ -390,6 +395,7 @@ async function recoverWorkerAndRedis({ admin, workflow, initialWorker }) {
   await until("delay and outbox recovery", () =>
     executionRow(outageId) === "COMPLETED|0" && executionRow(delayedId) === "COMPLETED|1");
   assert.equal((await (await admit(admin.api, duringOutage, 202, "outage intent replay")).json()).executionId, outageId);
+  assert.equal((await (await admit(admin.api, delayedIntent, 202, "delayed intent replay")).json()).executionId, delayedId);
   assert.equal(receiptCount(delayed.id), "1");
   assert.equal(receiptCount(workflow.id), "2");
   console.log("Redis interruption and worker replacement recovered both PostgreSQL-backed runs");
@@ -421,14 +427,20 @@ function receiptSnapshot() {
     FROM "ManualExecutionReceipt" r;`);
 }
 
+async function historyFor(account) {
+  const response = await expectStatus(await account.api.get("/executions", { maxRedirects: 0 }), 200, "authenticated history");
+  const html = await response.text();
+  assert.match(html, />Run history</, "history query succeeded");
+  return html;
+}
+
 async function verifyClosedGates(admin, pending, phase) {
   const ingress = await admit(admin.api, pending, 503, phase + " ingress remains gated");
   assert.match((await ingress.json()).error, /ingress gate closed/);
   assert.equal(compose("exec", "-T", "web", "printenv", "MANUAL_EXECUTION_ADMISSION_DISABLED"), "true");
   const session = await expectStatus(await admin.api.get("/api/auth/session"), 200, phase + " session");
   assert.equal((await session.json()).user?.id, admin.actor);
-  const history = await expectStatus(await admin.api.get("/executions", { maxRedirects: 0 }), 200, phase + " authenticated history");
-  assert.match(await history.text(), />Run history</, phase + " history query succeeded");
+  await historyFor(admin);
 
   // Use the trusted proxy peer on the internal network while the public gate stays closed.
   const cookies = await admin.context.cookies(origin.origin);
@@ -451,7 +463,7 @@ async function verifyClosedGates(admin, pending, phase) {
   console.log(phase + ": ingress and application gates independently denied the authenticated probe");
 }
 
-async function rollbackAndRestore({ admin, second, workflow }) {
+async function rollbackAndRestore({ admin, workflow }) {
   stopWorker();
   const pending = intent(admin, workflow);
   const id = uuid((await (await admit(admin.api, pending, 202, "rollback fixture")).json()).executionId);
@@ -485,14 +497,63 @@ async function rollbackAndRestore({ admin, second, workflow }) {
   assert.equal(receiptSnapshot(), receipts);
   assert.equal(receiptCount(workflow.id), "3");
 
+  console.log("Gated rollback, logical backup/restore and replay passed");
+}
+
+async function verifyQuotas(browser, { admin, second, member, workflow }) {
+  const workspacePeers = [member, await account(browser, "workspace-peer-a"), await account(browser, "workspace-peer-b")];
+  const activePeers = [await account(browser, "active-peer-a"), await account(browser, "active-peer-b")];
+  for (const peer of workspacePeers) {
+    grantMembership(peer, second.workspace, "ADMIN");
+    await switchWorkspace(peer, second.workspace);
+  }
+  for (const peer of activePeers) {
+    grantMembership(peer, admin.workspace, "ADMIN");
+    await switchWorkspace(peer, admin.workspace);
+  }
   await switchWorkspace(second, second.workspace);
-  const quota = await publish(second, "Rehearsal actor quota");
-  for (let i = 0; i < 5; i++) await admit(second.api, intent(second, quota), 202, "allowed actor quota");
-  const limited = await admit(second.api, intent(second, quota), 429, "exhausted actor quota");
-  assert(Number(limited.headers()["retry-after"]) > 0);
-  assert.equal(receiptCount(quota.id), "5");
-  // The restored Redis has no previous registration counters. Changing client-supplied
-  // headers must not create fresh IP buckets at the loopback ingress.
+  const quota = await publish(second, "Rehearsal workspace quota");
+
+  async function accept(user, graph, workspace) {
+    return uuid((await (await admit(user.api, intent(user, graph, workspace), 202, "quota fixture admission")).json()).executionId);
+  }
+  async function limited(user, graph, workspace, label) {
+    const response = await admit(user.api, intent(user, graph, workspace), 429, label);
+    assert(Number(response.headers()["retry-after"]) > 0);
+  }
+
+  const first = [];
+  for (let i = 0; i < 5; i++) first.push(await accept(second, quota, second.workspace));
+  await limited(second, quota, second.workspace, "actor quota within one workspace");
+  await switchWorkspace(second, admin.workspace);
+  await limited(second, workflow, admin.workspace, "actor quota across workspaces");
+  assert.equal(receiptCount(workflow.id), "3");
+  await until("first quota batch drains", () => first.every(id => executionRow(id) === "COMPLETED|0"));
+
+  for (const peer of workspacePeers) {
+    const batch = [];
+    for (let i = 0; i < 5; i++) batch.push(await accept(peer, quota, second.workspace));
+    await until("workspace quota batch drains", () => batch.every(id => executionRow(id) === "COMPLETED|0"));
+  }
+  await switchWorkspace(admin, second.workspace);
+  await limited(admin, quota, second.workspace, "workspace rate quota with no active runs");
+  assert.equal(receiptCount(quota.id), "20");
+  await switchWorkspace(admin, admin.workspace);
+
+  stopWorker();
+  const active = await publish(admin, "Rehearsal active execution quota");
+  const pending = [];
+  for (const peer of activePeers) {
+    for (let i = 0; i < 5; i++) pending.push(await accept(peer, active, admin.workspace));
+  }
+  assert(pending.every(id => executionRow(id) === "QUEUED|0"));
+  await limited(admin, active, admin.workspace, "active execution quota below workspace rate limit");
+  assert.equal(receiptCount(active.id), "10");
+  await startWorker();
+  await until("active quota batch drains", () => pending.every(id => executionRow(id) === "COMPLETED|0"));
+  console.log("Actor, cross-workspace actor, workspace rate and active execution quotas passed");
+  // Four registrations used the restored Redis bucket. The first invalid probe uses
+  // its final slot, and forged addresses must not create a fresh bucket.
   for (let i = 1; i <= 6; i++) {
     const forged = "198.51.100." + i;
     const result = await fetch(new URL("/api/auth/register", origin), {
@@ -500,28 +561,35 @@ async function rollbackAndRestore({ admin, second, workflow }) {
       headers: { "content-type": "application/json", "x-forwarded-for": forged, "x-flowforge-client-ip": forged },
       body: JSON.stringify({ email: "invalid" }),
     });
-    assert.equal(result.status, i <= 5 ? 400 : 429);
+    assert.equal(result.status, i === 1 ? 400 : 429);
     await result.arrayBuffer();
   }
   console.log("Ingress rate limiting ignored forged client-IP headers");
   gate(false);
   stopWorker();
-  console.log("Gated rollback, logical backup/restore, replay, and actor quota checks passed");
 }
 
 await configure();
 const { chromium } = await import(pathToFileURL(env.REHEARSAL_BROWSER_MODULE).href);
 const browser = await chromium.launch({
-  executablePath: env.REHEARSAL_CHROME,
-  env: Object.fromEntries(Object.entries(env).filter(([name]) => !name.startsWith("REHEARSAL_"))),
+  executablePath: join(env.REHEARSAL_CONFIG, "browser-launcher.sh"),
+  env: Object.fromEntries(["PATH", "LANG", "LC_ALL", "DISPLAY", "XAUTHORITY",
+    "TMPDIR", "TMP", "TEMP", "REHEARSAL_CHROME", "REHEARSAL_BROWSER_TMP", "REHEARSAL_BROWSER_PIDS"]
+    .filter(name => env[name] !== undefined).map(name => [name, env[name]])),
+  timeout: 15000,
   args: ["--disable-background-networking"],
 });
 try {
+  rememberBrowsers(env);
   const scenario = await verifyBoundaryAndRun(browser);
   await recoverWorkerAndRedis(scenario);
   await rollbackAndRestore(scenario);
-  console.log("REHEARSAL PASS");
+  await verifyQuotas(browser, scenario);
 } finally {
   gate(false);
-  await browser.close();
+  try {
+    rememberBrowsers(env);
+  } finally {
+    await closeBrowser(browser);
+  }
 }

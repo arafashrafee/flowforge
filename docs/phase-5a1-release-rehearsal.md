@@ -4,13 +4,23 @@ This exercise uses synthetic users and a disposable Docker project. The pinned
 application is master commit `518efc1ee43844fb87117d751b97f2a077c2d08d`, verified
 by [master CI 44766564801](https://github.com/arafashrafee/flowforge/actions/runs/44766564801).
 Run it on a development host with local Docker Engine 28 or later, the Docker
-Compose CLI plugin, Node 22, npm, and Chrome or Chromium. Allow several GiB of free space for the
-Docker image and build cache. Set `REHEARSAL_CHROME` to the browser executable
-if it is outside a standard location.
+Compose CLI plugin, Node 22, npm, and Chrome or Chromium. Allow several GiB of
+free space for the Docker image and build cache. Set `REHEARSAL_CHROME` to the
+absolute browser executable path if it is outside a standard location.
 
 ```sh
 bash ops/rehearsal/rehearse.sh
 ```
+
+The verified Docker Desktop ARM64 invocation used the local legacy builder after
+BuildKit failed to execute the pinned base image's shell.
+
+```sh
+DOCKER_BUILDKIT=0 DOCKER_DEFAULT_PLATFORM=linux/arm64 bash ops/rehearsal/rehearse.sh
+```
+
+Run the process and cleanup regressions on Node 22 with
+`node --test ops/rehearsal/lifecycle.test.mjs`. These tests use mock Docker commands.
 
 The script archives only the pinned tracked source for the image build and pins
 the base image digests, Alpine OpenSSL package, pnpm, repo lockfile, and Playwright
@@ -22,17 +32,29 @@ PostgreSQL, Redis, and migration service use an internal bridge during the
 rehearsal. A separate ingress publishes a random loopback port and proxies to
 the web service. It validates the canonical host, overwrites the client IP,
 preserves Origin and admission headers, and keeps admission closed until the
-cutover check passes. The host browser uses an isolated context. This topology
-checks the application's trusted proxy behavior. Actual beta access policy and
-TLS termination need a separately authorized staging rehearsal.
+cutover check passes. The harness rejects inherited Selenium remote settings.
+It launches the local browser with a limited environment and stores its
+profile, Playwright artifacts, and Crashpad database in the run's private
+scratch directory. This topology checks the application's trusted proxy
+behavior. Actual beta access policy and TLS termination need a separately
+authorized staging rehearsal.
 
 Every invocation generates a new Compose project, credentials, image tag,
 database volume, and browser profile. It starts the existing worker entry
 point, which also runs the reconciler. Redis persistence is disabled to make
 loss of dispatch hints observable. The normal exit and signal handlers close
-the gate and remove that project's services, networks, volume, image tag, and
-private scratch directory. The summary records the project and Docker context.
-Cleanup checks for remaining project resources before reporting success.
+the gate, stop verified browser process groups created by the launcher, and
+remove only the generated Docker project's resources and image tag. Cleanup
+records browser member PIDs, process groups, and start times so it can verify
+ownership if the group leader exits first. A separately detached Crashpad
+process must match both the OS-reported executable and this run's database
+path before it is signaled. Docker
+teardown and resource checks share a 45-second deadline. The optional
+`REHEARSAL_DOCKER_CLEANUP_MS` can lower it to at least 100 milliseconds.
+The summary records the project and Docker context. It prints `REHEARSAL PASS`
+after the smoke checks, teardown, and final resource verification succeed.
+Incomplete cleanup exits nonzero and prints the scratch and log locations for
+scoped recovery.
 Do not use host-wide pruning. If the process dies before cleanup, use the exact
 project and local Docker context from the run to list each resource by
 `com.docker.compose.project=$project`. Verify ownership of every returned
@@ -54,7 +76,8 @@ synthetic.
   grants, and shared locks on User and OrganizationMember.
 - [ ] Confirm the loopback canonical origin works and direct spoofed client
   traffic is refused. Verify anonymous, MEMBER, foreign workspace, foreign
-  Origin, missing preconditions, expired intent, and quota responses.
+  Origin, missing preconditions, expired intent, actor limits across workspaces,
+  workspace rate limits and the active execution cap.
 - [ ] From a synthetic signed-in beta account, create, save, and publish a manual
   workflow. Confirm explicitly in Chrome and verify completion, a matching
   durable receipt, same-key replay, the history row for that execution's

@@ -44,6 +44,27 @@ the final run because this host's BuildKit could not execute the pinned ARM64 sh
 **GO for a local harness commit.** Production release requires separate staging
 sign-off and resolution of the dependency release blocker below.
 
+## Browser containment and cleanup verification
+
+On November 21, 2026, the corrected ARM64 rehearsal used disposable project
+`ff-rehearsal-1ec3eccd123b28d2` and exited 0. The summary recorded
+`REHEARSAL PASS` after browser shutdown and Docker resource verification.
+The run verified 19 migrations and runtime grants, manual execution and
+isolated history, same-key replay, all four quota checks, worker restart,
+Redis interruption, backup, restore, and rollback.
+
+All 14 lifecycle regressions passed. They cover a browser helper surviving
+its leader, a detached Crashpad handler, an unrelated process that imitates
+the handler's arguments, and cleanup failures that suppress the pass marker.
+Live process inspection on macOS confirmed Chrome 158.0.8127.36 started its
+Crashpad handler in a separate process group with its database under the
+private scratch directory. No rehearsal Chrome or Crashpad process remained
+after the driver interruption probe. Pre-existing Chrome handlers were preserved.
+
+The 808 application tests, 45 focused tests, three production auth checks,
+lint, typecheck, and production build passed. The production release gates
+below still apply.
+
 ## Dependency audit of the pinned application
 
 Fresh `pnpm audit --prod --json` reported **4 high and 14 moderate** advisories.
