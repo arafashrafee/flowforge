@@ -1,0 +1,10 @@
+\set ON_ERROR_STOP on
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+GRANT USAGE ON SCHEMA public TO rehearsal_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON "OrganizationMember", "Workflow" TO rehearsal_runtime;
+GRANT SELECT, INSERT, UPDATE ON
+  "Organization", "User", "OrganizationInvitation", "WorkflowDraft", "WorkflowExecution"
+TO rehearsal_runtime;
+GRANT SELECT, INSERT ON "WorkflowPublished", "ManualExecutionReceipt" TO rehearsal_runtime;
+GRANT SELECT ON "HttpQuotaPolicy" TO rehearsal_runtime;
+GRANT SELECT, INSERT, UPDATE ("releasedAt", "releaseReason") ON "HttpAdmission" TO rehearsal_runtime;

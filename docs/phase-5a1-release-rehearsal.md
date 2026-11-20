@@ -1,0 +1,119 @@
+# Phase 5A.1 manual-only release rehearsal
+
+This exercise uses synthetic users and a disposable Docker project. The pinned
+application is master commit `518efc1ee43844fb87117d751b97f2a077c2d08d`, verified
+by [master CI 44766564801](https://github.com/arafashrafee/flowforge/actions/runs/44766564801).
+Run it on a development host with local Docker Engine 28 or later, the Docker
+Compose CLI plugin, Node 22, npm, and Chrome or Chromium. Allow several GiB of free space for the
+Docker image and build cache. Set `REHEARSAL_CHROME` to the browser executable
+if it is outside a standard location.
+
+```sh
+bash ops/rehearsal/rehearse.sh
+```
+
+The script archives only the pinned tracked source for the image build and pins
+the base image digests, Alpine OpenSSL package, pnpm, repo lockfile, and Playwright
+driver version. The build requires the pinned OpenSSL package to remain available
+in the Alpine repository.
+Image and browser-driver acquisition, Prisma client generation, and the Next.js
+font build may require public package and asset access. The production-mode app,
+PostgreSQL, Redis, and migration service use an internal bridge during the
+rehearsal. A separate ingress publishes a random loopback port and proxies to
+the web service. It validates the canonical host, overwrites the client IP,
+preserves Origin and admission headers, and keeps admission closed until the
+cutover check passes. The host browser uses an isolated context. This topology
+checks the application's trusted proxy behavior. Actual beta access policy and
+TLS termination need a separately authorized staging rehearsal.
+
+Every invocation generates a new Compose project, credentials, image tag,
+database volume, and browser profile. It starts the existing worker entry
+point, which also runs the reconciler. Redis persistence is disabled to make
+loss of dispatch hints observable. The normal exit and signal handlers close
+the gate and remove that project's services, networks, volume, image tag, and
+private scratch directory. The summary records the project and Docker context.
+Cleanup checks for remaining project resources before reporting success.
+Do not use host-wide pruning. If the process dies before cleanup, use the exact
+project and local Docker context from the run to list each resource by
+`com.docker.compose.project=$project`. Verify ownership of every returned
+resource before stopping or deleting it. Remove only those IDs and the run's
+unique image tag. Treat the scratch dump as private even though its content is
+synthetic.
+
+## Verification checklist
+
+- [ ] Confirm both gates deny admission before cutover. Recreate the web service
+  behind the closed ingress gate and verify the endpoint opens only on command.
+- [ ] Apply existing migrations using `prisma migrate deploy` as the isolated
+  database owner. Compare every applied migration name, order, and SHA-256
+  against the archived source, verify ownership of the public tables, and check
+  the ready/valid partial indexes.
+- [ ] Connect as the runtime role and check that it has no owner, superuser,
+  role membership or bypass privileges. Check receipt SELECT/INSERT and denied
+  UPDATE/DELETE/TRUNCATE, the table-level runtime grant matrix, scoped HTTP
+  grants, and shared locks on User and OrganizationMember.
+- [ ] Confirm the loopback canonical origin works and direct spoofed client
+  traffic is refused. Verify anonymous, MEMBER, foreign workspace, foreign
+  Origin, missing preconditions, expired intent, and quota responses.
+- [ ] From a synthetic signed-in beta account, create, save, and publish a manual
+  workflow. Confirm explicitly in Chrome and verify completion, a matching
+  durable receipt, same-key replay, the history row for that execution's
+  timestamp and version, and rejection after actor or workspace changes.
+- [ ] Publish an HTTP-containing graph with a synthetic target and verify
+  admission rejects it before any execution or HTTP ledger entry is created.
+- [ ] Wait for a PostgreSQL delay checkpoint and a Redis dispatch hint. Stop
+  the worker via SIGTERM, verify graceful exit and heartbeat removal, stop
+  Redis, accept a queued run, and restore an empty Redis. Verify the new worker
+  processes both rows and preserves the original receipts.
+- [ ] Queue a run with the worker stopped. Close ingress and disable admission.
+  Probe the application through the trusted internal peer while ingress stays
+  closed. Compare durable rows and receipts, and take a logical backup. Verify the
+  compatible worker drains the original database behind the closed gate.
+  Restore the backup into the separate disposable database, check the grants
+  and receipt snapshot, start a fresh Redis queue and worker, and replay the
+  original intent to the same execution after restore.
+- [ ] Capture bounded clock measurements, heartbeat TTL and a queued age sample.
+  Confirm cleanup has completed before classifying the environment as disposable.
+
+## Rollback and operator recovery
+
+Close ingress for manual POSTs first and set
+`MANUAL_EXECUTION_ADMISSION_DISABLED=true` on every hardened web replica.
+Verify both gates before changing writers. Keep PostgreSQL receipts and queued
+executions. Stop accepting new work and drain compatible workers and reconcilers
+before a worker replacement. Use the currently compatible worker to drain durable
+delay checkpoints. The exercise verifies a gated configuration rollback on
+the same build. A binary downgrade involving older schema or checkpoint readers
+needs a separate compatibility review.
+
+For Redis loss, verify PostgreSQL and its outbox remain available. Recover Redis,
+verify a new worker heartbeat, and monitor the age of due queued rows until it
+returns to baseline. Avoid manually resubmitting an uncertain intent or moving
+queue data between unrelated environments. If PostgreSQL needs restoration,
+restore to a separate target first. Verify migration history, row ownership,
+receipts, and queued rows with admission gated. Point a compatible worker at the
+validated target with an empty, dedicated Redis and verify recovery. Cutover to a
+restored production database is a separately authorized operation backed by its
+own RPO and RTO.
+
+Alert on a missing or expired worker heartbeat, sustained growth in due queue
+age, admission 503s, nonzero worker exit during drain, invalid concurrent
+indexes, and a growing backlog of expired receipts. Use the repo's bounded
+receipt pruning script under the maintenance identity only. The rehearsal
+takes point-in-time measurements. Set real thresholds, alert ownership, and
+backup retention in staging.
+
+## Release readiness matrix
+
+| Gate | GO evidence | NO-GO condition |
+|---|---|---|
+| Build and environment | Pinned image runs both production services in the disposable topology | Build, network, container, or cleanup validation is incomplete |
+| Database | Supported migration command succeeds, expected checksums and indexes match, least-privilege roles and locks verified | Any schema drift, invalid index, excess privilege, or unverified restore |
+| Admission | Both gates, canonical origin, intended identity, quota, and same-key replay verified | Admission can bypass ingress, cross tenant boundaries, or create a second execution |
+| Worker and restore | Graceful drain, Redis outage recovery, queued and receipt preservation, and separate DB restore succeed | Queue, checkpoint, receipt, or backup recovery remains unproven |
+| First beta release | Separately authorized staging reproduces the gates with TLS, restricted onboarding, monitored services, and recovery ownership | This local result alone does not establish production readiness |
+| Outbound workflow HTTP | Separate B2 isolation and enablement review | Disabled throughout this phase |
+
+See [manual admission rollout](phase-4c-a-manual-execution-admission.md),
+[Delay compatibility](phase-3b2-durable-delay.md), and
+[Phase 5A.1 verification evidence](phase-5a1-release-verification.md).

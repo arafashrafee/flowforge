@@ -1,0 +1,142 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+config="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+root="$(git -C "$config" rev-parse --show-toplevel)"
+revision=518efc1ee43844fb87117d751b97f2a077c2d08d
+git -C "$root" cat-file -e "$revision^{commit}"
+git -C "$root" diff --quiet "$revision" -- apps packages pnpm-lock.yaml pnpm-workspace.yaml package.json turbo.json
+test -z "$(git -C "$root" ls-files --others --exclude-standard -- apps packages)"
+node -e 'if (+process.versions.node.split(".")[0] !== 22) throw Error("Use Node 22");'
+
+unset BUILDX_BUILDER BUILDKIT_HOST PWDEBUG DEBUG
+context="$(docker context show)"
+case "$(docker context inspect "$context" --format '{{.Endpoints.docker.Host}}')" in
+  unix:///*) ;;
+  *) echo 'The rehearsal requires a local Unix Docker socket.' >&2; exit 1 ;;
+esac
+docker --context "$context" compose version >/dev/null
+server_version="$(docker --context "$context" version --format '{{.Server.Version}}')"
+if ! [[ "$server_version" =~ ^([0-9]+)\. ]] || (( BASH_REMATCH[1] < 28 )); then
+  echo 'Docker Engine 28 or later is required for loopback-only port publishing.' >&2
+  exit 1
+fi
+
+chrome="${REHEARSAL_CHROME:-}"
+if [[ -z "$chrome" ]]; then
+  for candidate in '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' \
+      /usr/bin/chromium /usr/bin/google-chrome; do
+    if [[ -x "$candidate" ]]; then chrome="$candidate"; break; fi
+  done
+fi
+[[ -x "$chrome" ]] || { echo 'Set REHEARSAL_CHROME to a Chrome or Chromium executable.' >&2; exit 1; }
+
+random() { node -p 'require("node:crypto").randomBytes(32).toString("hex")'; }
+export REHEARSAL_DOCKER_CONTEXT="$context"
+export REHEARSAL_PROJECT="ff-rehearsal-$(random | cut -c1-16)"
+export REHEARSAL_IMAGE="$REHEARSAL_PROJECT:verified"
+export REHEARSAL_CONFIG="$config"
+export REHEARSAL_CHROME="$chrome"
+export REHEARSAL_ADMIN_PASSWORD="$(random)"
+export REHEARSAL_OWNER_PASSWORD="$(random)"
+export REHEARSAL_RUNTIME_PASSWORD="$(random)"
+export REHEARSAL_AUTH_SECRET="$(random)"
+export REHEARSAL_DB_NAME=rehearsal
+export REHEARSAL_ADMISSION_DISABLED=true
+export REHEARSAL_INGRESS_IP=127.0.0.1
+export REHEARSAL_PORT="$(node -e 'const s=require("node:net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close();});')"
+export REHEARSAL_ORIGIN="http://127.0.0.1:$REHEARSAL_PORT"
+
+compose=(docker --context "$context" compose --env-file /dev/null --project-name "$REHEARSAL_PROJECT"
+  --project-directory "$config" --file "$config/compose.yaml")
+for resource in container network volume; do
+  case "$resource" in container) list_flags=-aq ;; *) list_flags=-q ;; esac
+  for filter in "label=com.docker.compose.project=$REHEARSAL_PROJECT" "name=$REHEARSAL_PROJECT"; do
+    existing="$(docker --context "$context" "$resource" ls "$list_flags" --filter "$filter")"
+    [[ -z "$existing" ]] || { echo 'Generated project namespace is already in use.' >&2; exit 1; }
+  done
+done
+existing="$(docker --context "$context" image ls -q --filter "reference=$REHEARSAL_IMAGE")"
+if [[ -n "$existing" ]]; then
+  echo 'Generated image tag already exists.' >&2
+  exit 1
+fi
+scratch="$(mktemp -d "${TMPDIR:-/tmp}/flowforge-rehearsal.XXXXXXXX")"
+evidence="$(mktemp -d "${TMPDIR:-/tmp}/flowforge-rehearsal-evidence.XXXXXXXX")"
+export REHEARSAL_SCRATCH="$scratch"
+export REHEARSAL_CONTROL="$scratch/control"
+
+# Give each long-running command its own process group. Waiting on a background
+# job lets Bash handle a signal sent to the script PID immediately.
+set -m
+child=
+run() {
+  local output="$1" errors="$2"
+  shift 2
+  "$@" >>"$output" 2>>"$errors" &
+  child=$!
+  wait "$child"
+  child=
+}
+
+cleanup() {
+  status=$?
+  trap - EXIT
+  trap '' INT TERM
+  set +e
+  if [[ -n "$child" ]]; then
+    kill -TERM -- "-$child" 2>/dev/null
+  fi
+  rm -f -- "$REHEARSAL_CONTROL/admission-open" || status=1
+  if [[ -n "$child" ]]; then
+    for ((attempt = 0; attempt < 50; attempt++)); do
+      kill -0 -- "-$child" 2>/dev/null || break
+      sleep 0.1
+    done
+    if kill -0 -- "-$child" 2>/dev/null; then
+      kill -KILL -- "-$child" 2>/dev/null
+    fi
+    if ! kill -0 -- "-$child" 2>/dev/null; then
+      wait "$child"
+    fi
+  fi
+  rm -f -- "$REHEARSAL_CONTROL/admission-open" "$scratch/rehearsal.dump" || status=1
+  if ! (
+    "${compose[@]}" down --volumes --remove-orphans || exit 1
+    for resource in container network volume; do
+      case "$resource" in container) list_flags=-aq ;; *) list_flags=-q ;; esac
+      remaining="$(docker --context "$context" "$resource" ls "$list_flags" --filter "label=com.docker.compose.project=$REHEARSAL_PROJECT")" || exit 1
+      if [[ -n "$remaining" ]]; then
+        printf 'Remaining %s IDs: %s\n' "$resource" "$remaining"
+        exit 1
+      fi
+    done
+    remaining="$(docker --context "$context" image ls -q --filter "reference=$REHEARSAL_IMAGE")" || exit 1
+    if [[ -n "$remaining" ]]; then
+      docker --context "$context" image rm "$REHEARSAL_IMAGE" || exit 1
+    fi
+    rm -rf -- "$scratch"
+  ) >"$evidence/cleanup.log" 2>&1; then
+    status=1
+    echo "Cleanup failed for $REHEARSAL_PROJECT. See $evidence/cleanup.log." >&2
+  fi
+  printf 'exit_code=%s\n' "$status" >>"$evidence/summary.log"
+  printf 'Evidence: %s\n' "$evidence"
+  exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+mkdir "$scratch/context" "$REHEARSAL_CONTROL"
+chmod 755 "$REHEARSAL_CONTROL"
+printf 'base=%s\nproject=%s\ncontext=%s\nengine=%s\n' \
+  "$revision" "$REHEARSAL_PROJECT" "$context" "$server_version" | tee "$evidence/summary.log"
+git -C "$root" archive "$revision" | tar -xf - -C "$scratch/context"
+run "$evidence/build.log" "$evidence/build.log" \
+  docker --context "$context" build --file "$config/Dockerfile" --tag "$REHEARSAL_IMAGE" "$scratch/context"
+docker --context "$context" image inspect "$REHEARSAL_IMAGE" --format 'app_image={{.Id}} arch={{.Architecture}}' | tee -a "$evidence/summary.log"
+run "$evidence/browser-install.log" "$evidence/browser-install.log" \
+  npm install --userconfig /dev/null --registry https://registry.npmjs.org --prefix "$scratch/browser" --ignore-scripts --no-audit --no-fund --no-package-lock playwright-core@1.58.2
+export REHEARSAL_BROWSER_MODULE="$scratch/browser/node_modules/playwright-core/index.mjs"
+run "$evidence/summary.log" "$evidence/smoke-stderr.log" node "$config/smoke.mjs"

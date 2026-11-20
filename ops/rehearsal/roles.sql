@@ -1,0 +1,9 @@
+\set ON_ERROR_STOP on
+\getenv owner_password REHEARSAL_OWNER_PASSWORD
+\getenv runtime_password REHEARSAL_RUNTIME_PASSWORD
+CREATE ROLE rehearsal_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS PASSWORD :'owner_password';
+CREATE ROLE rehearsal_runtime LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS PASSWORD :'runtime_password';
+CREATE DATABASE rehearsal OWNER rehearsal_owner;
+CREATE DATABASE rehearsal_restore OWNER rehearsal_owner;
+REVOKE CONNECT, TEMPORARY ON DATABASE postgres, template1, rehearsal, rehearsal_restore FROM PUBLIC;
+GRANT CONNECT ON DATABASE rehearsal, rehearsal_restore TO rehearsal_runtime;
