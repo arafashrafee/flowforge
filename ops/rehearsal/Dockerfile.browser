@@ -1,0 +1,13 @@
+FROM node:22-bookworm-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee
+WORKDIR /runner
+RUN npm pack --userconfig /dev/null --registry https://registry.npmjs.org --ignore-scripts playwright-core@1.58.2 && \
+    node -e 'const h=require("node:crypto").createHash("sha512").update(require("node:fs").readFileSync("playwright-core-1.58.2.tgz")).digest("base64"); if(h!=="yZkEtftgwS8CsfYo7nm0KE8jsvm6i/PTgVtB8DL726wNf6H2IMsDuxCpJj59KDaxCtSnrWan2AeDqM7JBaultg==") process.exit(1)' && \
+    mkdir -p node_modules/playwright-core && \
+    tar -xzf playwright-core-1.58.2.tgz -C node_modules/playwright-core --strip-components=1 && \
+    rm playwright-core-1.58.2.tgz
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/playwright
+RUN node node_modules/playwright-core/cli.js install --with-deps --only-shell chromium && rm -rf /var/lib/apt/lists/*
+RUN useradd --create-home --uid 1001 --shell /usr/sbin/nologin pwuser
+COPY browser-runner.mjs .
+USER pwuser
+CMD ["node", "/runner/browser-runner.mjs"]

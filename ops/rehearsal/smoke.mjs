@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { closeSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
-import { closeBrowser, rememberBrowsers } from "./lifecycle.mjs";
+import { closeBrowser } from "./lifecycle.mjs";
+import { openBrowserTunnel } from "./browser-tunnel.mjs";
 
 const env = process.env;
 for (const name of ["SELENIUM_REMOTE_URL", "SELENIUM_REMOTE_CAPABILITIES", "SELENIUM_REMOTE_HEADERS"]) {
@@ -17,7 +18,7 @@ assert.match(project, /^ff-rehearsal-[a-f0-9]{16}$/);
 assert.equal(origin.hostname, "127.0.0.1");
 assert.equal(origin.protocol, "http:");
 assert.equal(origin.port, env.REHEARSAL_PORT);
-const gateFile = join(env.REHEARSAL_CONTROL, "admission-open");
+const gateFile = join(env.REHEARSAL_CONTROL, "active", "admission-open");
 const options = ["--context", env.REHEARSAL_DOCKER_CONTEXT];
 const composeOptions = [...options, "compose", "--env-file", "/dev/null",
   "--project-name", project, "--project-directory", env.REHEARSAL_CONFIG,
@@ -44,6 +45,34 @@ function db(sql, { role = "rehearsal_owner", database = env.REHEARSAL_DB_NAME } 
 function gate(open) {
   if (open) writeFileSync(gateFile, "");
   else rmSync(gateFile, { force: true });
+}
+
+function startBrowserContainer() {
+  compose("up", "-d", "--no-deps", "--wait", "--wait-timeout", "45", "browser");
+  const id = compose("ps", "-q", "browser");
+  assert.match(id, /^[a-f0-9]{64}$/);
+  const [info] = JSON.parse(docker([...options, "inspect", id]));
+  const network = project + "_browser_frontend";
+  const host = info.HostConfig;
+  assert.equal(info.Config.Labels["com.docker.compose.project"], project);
+  assert.equal(info.Config.Labels["com.docker.compose.service"], "browser");
+  assert.equal(info.Config.User, "pwuser");
+  assert.deepEqual(info.Config.Env.filter(value => value.startsWith("REHEARSAL_")), ["REHEARSAL_ORIGIN=" + origin.origin]);
+  assert.equal(host.Init, true);
+  assert.equal(host.Privileged, false);
+  assert.equal(host.ReadonlyRootfs, true);
+  assert.equal(host.IpcMode, "private");
+  assert(["", "private"].includes(host.PidMode));
+  assert.deepEqual(host.CapDrop, ["ALL"]);
+  assert.equal((host.CapAdd ?? []).length, 0);
+  assert(host.SecurityOpt.some(value => /^no-new-privileges[:=]true$/.test(value)));
+  assert.equal(Object.keys(host.PortBindings ?? {}).length, 0);
+  assert(info.Mounts.every(mount => mount.Type === "tmpfs"));
+  assert.deepEqual(Object.keys(info.NetworkSettings.Networks), [network]);
+  const [bridge] = JSON.parse(docker([...options, "network", "inspect", network]));
+  assert.equal(bridge.Internal, true);
+  assert.equal(bridge.Options["com.docker.network.bridge.gateway_mode_ipv4"], "isolated");
+  console.log("Browser container is project-owned with private namespaces and an isolated ingress-only network");
 }
 
 async function until(label, check, timeout = 60_000) {
@@ -172,10 +201,11 @@ async function expectStatus(response, status, label) {
 }
 
 async function account(browser, label) {
-  const context = await browser.newContext({ baseURL: origin.origin });
+  const context = await browser.newContext({ baseURL: origin.origin, serviceWorkers: "block" });
   // Browser page traffic is confined to the loopback ingress.
   await context.route("**/*", route => new URL(route.request().url()).origin === origin.origin
     ? route.continue() : route.abort());
+  await context.routeWebSocket("**/*", socket => socket.close());
   const api = context.request;
   const email = label + "-" + randomUUID() + "@example.test";
   const password = "LocalBeta!" + randomUUID();
@@ -188,6 +218,31 @@ async function account(browser, label) {
   const session = await (await api.get("/api/auth/session")).json();
   assert.equal(session.user.id, user.id);
   return { context, api, actor: uuid(user.id), workspace: uuid(user.organizationId) };
+}
+
+async function verifyBrowserControlIsolation(browser) {
+  const context = await browser.newContext({ serviceWorkers: "block" });
+  try {
+    let intercepted = false;
+    await context.routeWebSocket("**/*", socket => {
+      intercepted = true;
+      return socket.close();
+    });
+    const page = await context.newPage();
+    assert.equal((await page.goto(origin.origin + "/api/auth/csrf", { timeout: 5000 })).status(), 200);
+    const result = await page.evaluate(() => new Promise(resolve => {
+      const socket = new WebSocket("ws://127.0.0.1:3700/flowforge");
+      const timeout = setTimeout(() => resolve("timeout"), 3000);
+      const finish = value => { clearTimeout(timeout); resolve(value); };
+      socket.onopen = () => { socket.close(); finish("open"); };
+      socket.onclose = () => finish("closed");
+    }));
+    assert.equal(result, "closed");
+    assert(intercepted, "Browser control probe bypassed the WebSocket route");
+    console.log("Container browser reached ingress and its page WebSocket could not reach Playwright control");
+  } finally {
+    await context.close();
+  }
 }
 
 function grantMembership(user, workspace, role) {
@@ -554,15 +609,20 @@ async function verifyQuotas(browser, { admin, second, member, workflow }) {
   console.log("Actor, cross-workspace actor, workspace rate and active execution quotas passed");
   // Four registrations used the restored Redis bucket. The first invalid probe uses
   // its final slot, and forged addresses must not create a fresh bucket.
-  for (let i = 1; i <= 6; i++) {
-    const forged = "198.51.100." + i;
-    const result = await fetch(new URL("/api/auth/register", origin), {
-      method: "POST", signal: AbortSignal.timeout(5000),
-      headers: { "content-type": "application/json", "x-forwarded-for": forged, "x-flowforge-client-ip": forged },
-      body: JSON.stringify({ email: "invalid" }),
-    });
-    assert.equal(result.status, i === 1 ? 400 : 429);
-    await result.arrayBuffer();
+  const anonymous = await browser.newContext({ baseURL: origin.origin, serviceWorkers: "block" });
+  try {
+    for (let i = 1; i <= 6; i++) {
+      const forged = "198.51.100." + i;
+      const result = await anonymous.request.post("/api/auth/register", {
+        timeout: 5000,
+        headers: { "content-type": "application/json", "x-forwarded-for": forged, "x-flowforge-client-ip": forged },
+        data: { email: "invalid" },
+      });
+      assert.equal(result.status(), i === 1 ? 400 : 429);
+      await result.dispose();
+    }
+  } finally {
+    await anonymous.close();
   }
   console.log("Ingress rate limiting ignored forged client-IP headers");
   gate(false);
@@ -570,26 +630,28 @@ async function verifyQuotas(browser, { admin, second, member, workflow }) {
 }
 
 await configure();
+startBrowserContainer();
 const { chromium } = await import(pathToFileURL(env.REHEARSAL_BROWSER_MODULE).href);
-const browser = await chromium.launch({
-  executablePath: join(env.REHEARSAL_CONFIG, "browser-launcher.sh"),
-  env: Object.fromEntries(["PATH", "LANG", "LC_ALL", "DISPLAY", "XAUTHORITY",
-    "TMPDIR", "TMP", "TEMP", "REHEARSAL_CHROME", "REHEARSAL_BROWSER_TMP", "REHEARSAL_BROWSER_PIDS"]
-    .filter(name => env[name] !== undefined).map(name => [name, env[name]])),
-  timeout: 15000,
-  args: ["--disable-background-networking"],
-});
+const tunnel = await openBrowserTunnel(() => spawn("docker",
+  [...composeOptions, "exec", "-T", "browser", "node", "/runner/browser-runner.mjs", "relay"],
+  { stdio: ["pipe", "pipe", "inherit"] }));
+let browser;
 try {
-  rememberBrowsers(env);
+  // Never send the local relay's credential through an inherited proxy.
+  env.no_proxy = env.NO_PROXY = env.npm_config_no_proxy = "127.0.0.1";
+  browser = await chromium.connect(tunnel.url, { headers: tunnel.headers, timeout: 15_000 });
+  assert.equal(browser.version(), "145.0.7632.0");
+  console.log("Connected to isolated browser " + browser.version());
+  await verifyBrowserControlIsolation(browser);
   const scenario = await verifyBoundaryAndRun(browser);
   await recoverWorkerAndRedis(scenario);
   await rollbackAndRestore(scenario);
   await verifyQuotas(browser, scenario);
 } finally {
-  gate(false);
   try {
-    rememberBrowsers(env);
+    gate(false);
+    if (browser) await closeBrowser(browser);
   } finally {
-    await closeBrowser(browser);
+    tunnel.close();
   }
 }

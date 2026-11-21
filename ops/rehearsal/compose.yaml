@@ -32,10 +32,32 @@ services:
     volumes:
       - ./ingress.mjs:/rehearsal/ingress.mjs:ro
       - ${REHEARSAL_CONTROL:?}:/rehearsal/control:ro
-    networks: [backend, frontend]
+    networks: [backend, frontend, browser_frontend]
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
+  browser:
+    image: ${REHEARSAL_BROWSER_IMAGE:?}
+    user: pwuser
+    init: true
+    ipc: private
+    networks: [browser_frontend]
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=512m,mode=1777
+    shm_size: 256m
+    mem_limit: 1g
+    pids_limit: 256
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      REHEARSAL_ORIGIN: ${REHEARSAL_ORIGIN:?}
+      HOME: /tmp/browser-home
+    healthcheck:
+      test: ["CMD", "node", "-e", "const s=require('node:net').connect(3700,'127.0.0.1');s.on('connect',()=>s.end());s.on('error',()=>process.exit(1))"]
+      interval: 1s
+      timeout: 2s
+      retries: 30
   web:
     networks: [backend]
     image: ${REHEARSAL_IMAGE:?}
@@ -82,5 +104,9 @@ networks:
   backend:
     internal: true
   frontend: {}
+  browser_frontend:
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
 volumes:
   postgres: {}

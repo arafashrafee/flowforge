@@ -20,7 +20,7 @@ async function executable(directory, name, source) {
 async function fixture(t, scenario, override = {}) {
   const directory = await mkdtemp(join(await realpath(tmpdir()), "ff-lifecycle-test-"));
   t.after(async () => {
-    const owners = await Promise.all(["browser-pid", "helper-pid", "crashpad-pid", "diagnostic-pid", "smoke-pid"].map(name =>
+    const owners = await Promise.all(["smoke-pid"].map(name =>
       readFile(join(directory, name), "utf8").then(Number, () => 0)));
     if (owners.some(pid => pid > 1)) {
       const processes = execFileSync("ps", ["-ww", "-axo", "pid=,command="], { encoding: "utf8" });
@@ -44,56 +44,39 @@ case "$1/$2" in
   version/--format) echo 29.9.3 ;;
   image/inspect) echo 'app_image=fixture arch=fixture' ;;
   compose/--env-file)
+    if [[ "$SCENARIO" == browser-log-timeout && " $* " == *" logs "* ]]; then exec sleep 60; fi
     if [[ " $* " == *" down "* ]]; then
-      [[ ! -e "$REHEARSAL_CONTROL/admission-open" && ! -e "$REHEARSAL_SCRATCH/rehearsal.dump" ]] || exit 3
+      [[ ! -e "$REHEARSAL_CONTROL/active" && ! -e "$REHEARSAL_SCRATCH/rehearsal.dump" ]] || exit 3
       touch "$FIXTURE/down"
+      if [[ "$SCENARIO" == "docker-failure" ]]; then exit 9; fi
       if [[ "$SCENARIO" == docker-timeout ]]; then exec sleep 60; fi
     fi ;;
   network/ls)
     if [[ "$SCENARIO" == status-timeout && -e "$FIXTURE/down" ]]; then exec sleep 60; fi ;;
-  container/ls|volume/ls|image/ls|compose/version|build/--file) ;;
+  image/ls)
+    if [[ "$SCENARIO" == browser-image-retained && -e "$FIXTURE/down" && "$*" == *:browser ]]; then echo retained-fixture; fi ;;
+  build/--file)
+    if [[ "$3" == */Dockerfile.browser ]]; then
+      "$FIXTURE_NODE" -e 'const mode=require("node:fs").statSync(process.argv[1]).mode; if ((mode & 0o044) !== 0o044) process.exit(71)' "$6/browser-runner.mjs"
+    fi ;;
+  image/rm|container/ls|volume/ls|compose/version) ;;
   *) exit 9 ;;
 esac
 `);
-  const browser = await executable(directory, "browser", `#!/bin/bash
-if [[ "$SCENARIO" == browser-timeout || "$SCENARIO" == interrupted-browser ]]; then trap '' TERM; fi
-if [[ "$SCENARIO" == browser-partial-exit || "$SCENARIO" == browser-early-exit ]]; then
-  bash -c 'trap "" TERM; while :; do sleep 0.1; done' "$FIXTURE/helper" &
-  echo "$!" > "$FIXTURE/helper-pid"
-  trap 'exit 0' TERM
-fi
-printf '%s\\n' "\${BREAKPAD_DUMP_LOCATION-}" > "$FIXTURE/crashpad-directory"
-echo "$$" > "$FIXTURE/browser-pid"
-if [[ "$SCENARIO" == browser-early-exit ]]; then
-  while [[ ! -e "$FIXTURE/crashpad-pid" ]]; do sleep 0.02; done
-  exit 0
-fi
-while :; do sleep 0.1; done
-`);
-  await executable(directory, "chrome_crashpad_handler", `#!/bin/bash
-trap '' TERM
-echo "$$" > "$FIXTURE/crashpad-pid"
-while :; do sleep 0.1; done
-`);
   await executable(directory, "ps", `#!/bin/bash
-if [[ "$SCENARIO" == supervisor-inspection-failure && "$2" == "-axo" && -e "$FIXTURE/ready" ]]; then
+if [[ "$SCENARIO" == supervisor-inspection-failure && "$1" == "-axo" && -e "$FIXTURE/ready" ]]; then
   parent=$(/bin/ps -p "$PPID" -o command=)
   if [[ "$parent" == *"lifecycle.mjs command "*"/smoke.mjs"* ]]; then exit 9; fi
 fi
-# The Crashpad fixture is a shell script. Simulate its executable field, while
-# all process membership, start times and diagnostic executable checks stay real.
-if [[ "$2" == "-p" && -e "$FIXTURE/crashpad-pid" && "$3" == "$(cat "$FIXTURE/crashpad-pid")" ]]; then
-  if [[ "$5" == "ucomm=" ]]; then
-    echo "chrome_crashpad_ $FIXTURE/chrome_crashpad_handler"
-  else
-    echo "$FIXTURE/chrome_crashpad_handler"
-  fi
-else
-  exec /bin/ps "$@"
-fi
+exec /bin/ps "$@"
 `);
-  await executable(directory, "npm", "#!/bin/bash\nexit 0\n");
+  await executable(directory, "npm", `#!/bin/bash
+mkdir "$FIXTURE/package"
+touch "$FIXTURE/package/index.mjs"
+tar -czf "$REHEARSAL_SCRATCH/playwright-core-1.58.2.tgz" -C "$FIXTURE" package
+`);
   await executable(directory, "node", `#!/bin/bash
+if [[ "$1" == -e && "$2" == *'createHash("sha512")'* ]]; then exit 0; fi
 if [[ "$1" != */smoke.mjs ]]; then exec "$FIXTURE_NODE" "$@"; fi
 exec "$FIXTURE_NODE" "$FIXTURE/smoke-fixture.mjs"
 `);
@@ -110,74 +93,28 @@ if [[ "$SCENARIO" == exit-before-smoke ]]; then
 fi
 `);
   await writeFile(join(directory, "smoke-fixture.mjs"), `
-import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 const e = process.env;
-writeFileSync(join(e.REHEARSAL_CONTROL, "admission-open"), "");
+writeFileSync(join(e.REHEARSAL_CONTROL, "active", "admission-open"), "");
 writeFileSync(join(e.REHEARSAL_SCRATCH, "rehearsal.dump"), "fixture");
-if (["browser-timeout", "browser-partial-exit", "interrupted-browser", "browser-crashpad", "browser-early-exit"].includes(e.SCENARIO)) {
-  // The Playwright launcher uses a detached process group on Unix.
-  const profile = join(e.REHEARSAL_BROWSER_TMP, "fixture-profile");
-  mkdirSync(profile);
-  const browser = spawn(join(e.REHEARSAL_CONFIG, "browser-launcher.sh"),
-    ["--user-data-dir=" + profile], { detached: true, stdio: "ignore" });
-  browser.unref();
-}
-if (["browser-crashpad", "browser-early-exit"].includes(e.SCENARIO)) {
-  const marker = join(e.FIXTURE, "crashpad-directory");
-  while (!existsSync(marker)) await new Promise(resolve => setTimeout(resolve, 20));
-  const database = readFileSync(marker, "utf8").trim();
-  if (database !== join(e.REHEARSAL_BROWSER_TMP, "crashpad") || !existsSync(database)) process.exit(43);
-  const diagnostic = spawn(process.execPath, ["-e", "setInterval(()=>{}, 1000)", "--",
-    join(e.FIXTURE, "chrome_crashpad_handler"), "--database=" + database], {
-    detached: true, stdio: "ignore", argv0: join(e.FIXTURE, "chrome_crashpad_handler"),
-  });
-  writeFileSync(join(e.FIXTURE, "diagnostic-pid"), String(diagnostic.pid));
-  diagnostic.unref();
-  const handler = spawn(join(e.FIXTURE, "chrome_crashpad_handler"), ["--database=" + database], {
-    detached: true, stdio: "ignore",
-  });
-  handler.unref();
-  while (!existsSync(join(e.FIXTURE, "crashpad-pid"))) await new Promise(resolve => setTimeout(resolve, 20));
-  if (e.SCENARIO === "browser-early-exit") {
-    // Simulate Chrome dying before Playwright takes its first ownership snapshot.
-    while (browserIsLive()) await new Promise(resolve => setTimeout(resolve, 20));
-    process.exitCode = 42;
-  }
-}
-function browserIsLive() {
-  const pid = Number(readFileSync(join(e.FIXTURE, "browser-pid"), "utf8"));
-  try { process.kill(pid, 0); return true; }
-  catch (error) { if (error.code === "ESRCH") return false; throw error; }
-}
-if (e.SCENARIO === "stale-browser-id") {
-  const target = spawn(process.execPath, ["-e", "setInterval(()=>{},1000)", "--", join(e.FIXTURE, "stale-group")], {
-    detached: true, stdio: "ignore",
-  });
-  writeFileSync(join(e.FIXTURE, "diagnostic-pid"), String(target.pid));
-  writeFileSync(e.REHEARSAL_BROWSER_PIDS, target.pid + "\\n");
-  writeFileSync(e.REHEARSAL_BROWSER_PIDS + ".members", JSON.stringify([target.pid, target.pid, "Mon Jan 1 00:00:00 2001"]) + "\\n");
-  target.unref();
-}
 if (["normal", "docker-timeout", "status-timeout"].includes(e.SCENARIO)) {
   // Mirror the real smoke entrypoint's success output in the mock.
   const message = readFileSync(join(e.REHEARSAL_CONFIG, "smoke.mjs"), "utf8").match(/console\\.log\\("(REHEARSAL PASS)"\\);/);
   if (message) console.log(message[1]);
 }
-if (["interrupted", "interrupted-browser", "supervisor-inspection-failure"].includes(e.SCENARIO)) {
+if (["interrupted", "interrupted-sigint", "supervisor-inspection-failure"].includes(e.SCENARIO)) {
   writeFileSync(join(e.FIXTURE, "smoke-pid"), String(process.pid));
   process.on("SIGTERM", () => {});
   writeFileSync(join(e.FIXTURE, "ready"), "");
   setInterval(() => {}, 1000);
-} else if (["smoke-failure", "browser-timeout", "browser-partial-exit"].includes(e.SCENARIO)) {
-  if (e.SCENARIO.startsWith("browser-")) await new Promise(resolve => setTimeout(resolve, 500));
+} else if (["smoke-failure", "smoke-reports-browser-timeout", "smoke-reports-browser-exit"].includes(e.SCENARIO)) {
   process.exitCode = 42;
 }
 `);
   const env = { PATH: directory + ":" + process.env.PATH, FIXTURE_NODE: process.execPath,
-    FIXTURE: directory, BASH_ENV: join(directory, "bash-env"), TMPDIR: directory, SCENARIO: scenario, REHEARSAL_CHROME: browser,
-    REHEARSAL_DOCKER_CLEANUP_MS: scenario.endsWith("-timeout") && !scenario.startsWith("browser") ? "600" : "4000", ...override };
+    FIXTURE: directory, BASH_ENV: join(directory, "bash-env"), TMPDIR: directory, SCENARIO: scenario,
+    REHEARSAL_DOCKER_CLEANUP_MS: ["docker-timeout", "status-timeout"].includes(scenario) ? "600" : "4000", ...override };
   const child = spawn("/bin/bash", [script], { env, stdio: ["ignore", "pipe", "pipe"] });
   const stopped = new Promise((resolve, reject) => {
     child.once("error", reject);
@@ -226,23 +163,20 @@ for (const setting of ["SELENIUM_REMOTE_URL", "SELENIUM_REMOTE_CAPABILITIES", "S
   });
 }
 
-for (const [scenario, expected] of [["normal", 0], ["smoke-failure", 42], ["browser-timeout", 42], ["browser-partial-exit", 42]]) {
+for (const [scenario, expected] of [["normal", 0], ["browser-log-timeout", 0], ["smoke-failure", 42], ["smoke-reports-browser-timeout", 42], ["smoke-reports-browser-exit", 42]]) {
   test(scenario + " removes only rehearsal resources", { timeout: 20000 }, async t => {
     const run = await fixture(t, scenario);
     const result = await run.finish();
     assert.equal(result.code, expected, result.output + result.cleanup);
     assert.deepEqual(result.scratch, []);
     await run.waitFor("down");
-    if (scenario === "normal") assert.match(result.summary, /^REHEARSAL PASS$/m);
+    if (expected === 0) assert.match(result.summary, /^REHEARSAL PASS$/m);
     else assert.doesNotMatch(result.summary, /^REHEARSAL PASS$/m);
-    if (scenario.startsWith("browser-")) {
-      const pid = Number(await run.waitFor("browser-pid"));
-      assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
-      if (scenario === "browser-partial-exit") {
-        const helper = Number(await run.waitFor("helper-pid"));
-        assert.throws(() => process.kill(helper, 0), { code: "ESRCH" });
-      }
-    }
+    if (scenario === "browser-log-timeout") assert.match(result.cleanup, /Browser log collection: Docker cleanup exceeded/);
+    const commands = await run.waitFor("docker.log");
+    const teardown = commands.split("\n").find(line => line.includes(" down "));
+    assert.match(teardown, /--project-name ff-rehearsal-[a-f0-9]{16} .* down --volumes --remove-orphans$/);
+    assert.doesNotMatch(commands, /\bprune\b|\bkill\b/);
   });
 }
 
@@ -258,6 +192,18 @@ for (const scenario of ["docker-timeout", "status-timeout"]) {
   });
 }
 
+for (const [scenario, diagnostic] of [["docker-failure", /Docker cleanup command failed/],
+  ["browser-image-retained", /Remaining rehearsal image: .*:browser/]]) {
+  test(scenario + " suppresses success and keeps evidence", { timeout: 20000 }, async t => {
+    const run = await fixture(t, scenario);
+    const result = await run.finish();
+    assert.equal(result.code, 1, result.output + result.cleanup);
+    assert.match(result.cleanup, diagnostic);
+    assert.equal(result.scratch.length, 1);
+    assert.doesNotMatch(result.summary, /^REHEARSAL PASS$/m);
+  });
+}
+
 test("browser close has a deadline when the driver never settles", async () => {
   await assert.rejects(closeBrowser({ close: () => new Promise(() => {}) }, 25), /Browser close exceeded/);
 });
@@ -267,53 +213,24 @@ test("browser cleanup leaves unrelated process groups running", { timeout: 20000
     detached: true, stdio: "ignore",
   });
   t.after(() => { unrelated.kill("SIGKILL"); });
-  const run = await fixture(t, "browser-timeout");
+  const run = await fixture(t, "smoke-reports-browser-timeout");
   const result = await run.finish();
   assert.equal(result.code, 42, result.output + result.cleanup);
   assert.doesNotThrow(() => process.kill(unrelated.pid, 0));
 });
 
-for (const [scenario, signal, expected] of [["interrupted", "SIGTERM", 143], ["interrupted-browser", "SIGINT", 130]]) {
+for (const [scenario, signal, expected] of [["interrupted", "SIGTERM", 143], ["interrupted-sigint", "SIGINT", 130]]) {
   test(scenario + " bounds TERM-resistant process shutdown", { timeout: 20000 }, async t => {
     const run = await fixture(t, scenario);
     await run.waitFor("ready");
-    const pid = scenario === "interrupted-browser" ? Number(await run.waitFor("browser-pid")) : null;
     assert(run.child.kill(signal));
     const result = await run.finish();
     assert.equal(result.code, expected, result.output + result.cleanup);
     assert.deepEqual(result.scratch, []);
     await run.waitFor("down");
-    if (pid) assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
   });
 }
 
-
-test("detached Crashpad uses private scratch and is reaped separately", { timeout: 20000 }, async t => {
-  const run = await fixture(t, "browser-crashpad");
-  const result = await run.finish();
-  assert.equal(result.code, 0, result.output + result.cleanup);
-  assert.deepEqual(result.scratch, []);
-  const diagnostic = Number(await run.waitFor("diagnostic-pid"));
-  assert.doesNotThrow(() => process.kill(diagnostic, 0));
-  for (const name of ["browser-pid", "crashpad-pid"]) {
-    const pid = Number(await run.waitFor(name));
-    assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
-  }
-});
-
-
-test("early browser exit still cleans verified detached Crashpad and preserves unknown ownership", { timeout: 20000 }, async t => {
-  const run = await fixture(t, "browser-early-exit");
-  const result = await run.finish();
-  assert.equal(result.code, 1, result.output + result.cleanup);
-  assert.match(result.cleanup, /Could not verify rehearsal ownership/);
-  assert.doesNotMatch(result.summary, /^REHEARSAL PASS$/m);
-  assert.equal(result.scratch.length, 1);
-  const helper = Number(await run.waitFor("helper-pid"));
-  const crashpad = Number(await run.waitFor("crashpad-pid"));
-  assert.doesNotThrow(() => process.kill(helper, 0));
-  assert.throws(() => process.kill(crashpad, 0), { code: "ESRCH" });
-});
 
 test("failed wait never signals the reaped command's process group", { timeout: 20000 }, async t => {
   const run = await fixture(t, "smoke-failure");
@@ -335,16 +252,6 @@ test("a zero-status exit before smoke completion cannot report success", { timeo
   assert.doesNotMatch(result.summary, /^REHEARSAL PASS$/m);
   assert.match(result.summary, /^exit_code=1$/m);
   await run.waitFor("down");
-});
-
-test("a recycled browser group value is insufficient without the recorded start time", { timeout: 20000 }, async t => {
-  const run = await fixture(t, "stale-browser-id");
-  const result = await run.finish();
-  assert.equal(result.code, 1, result.output + result.cleanup);
-  assert.match(result.cleanup, /Could not verify rehearsal ownership/);
-  assert.doesNotMatch(result.summary, /^REHEARSAL PASS$/m);
-  const pid = Number(await run.waitFor("diagnostic-pid"));
-  assert.doesNotThrow(() => process.kill(pid, 0));
 });
 
 test("command supervisor refuses to run inside an unrelated process group", async () => {

@@ -4,9 +4,12 @@ This exercise uses synthetic users and a disposable Docker project. The pinned
 application is master commit `518efc1ee43844fb87117d751b97f2a077c2d08d`, verified
 by [master CI 44766564801](https://github.com/arafashrafee/flowforge/actions/runs/44766564801).
 Run it on a development host with local Docker Engine 28 or later, the Docker
-Compose CLI plugin, Node 22, npm, and Chrome or Chromium. Allow several GiB of
-free space for the Docker image and build cache. Set `REHEARSAL_CHROME` to the
-absolute browser executable path if it is outside a standard location.
+Compose CLI plugin, Node 22, and npm. The rehearsal builds a separate browser
+image and reserves up to 1 GiB of memory for its runner. Check available
+storage before a cold build. The ARM64 feasibility build transferred about
+94 MB of Debian packages and 112 MB for Chrome Headless Shell, in addition
+to the base image and application dependencies. The worktree needs no
+desktop Chrome installation.
 
 ```sh
 bash ops/rehearsal/rehearse.sh
@@ -19,12 +22,14 @@ BuildKit failed to execute the pinned base image's shell.
 DOCKER_BUILDKIT=0 DOCKER_DEFAULT_PLATFORM=linux/arm64 bash ops/rehearsal/rehearse.sh
 ```
 
-Run the process and cleanup regressions on Node 22 with
-`node --test ops/rehearsal/lifecycle.test.mjs`. These tests use mock Docker commands.
+Run the regressions with `node --test ops/rehearsal/*.test.mjs` on Node 22.
+They use disposable local HTTP fixtures and mock Docker commands. The full
+Docker rehearsal exercises the production-mode browser and application.
 
 The script archives only the pinned tracked source for the image build and pins
-the base image digests, Alpine OpenSSL package, pnpm, repo lockfile, and Playwright
-driver version. The build requires the pinned OpenSSL package to remain available
+the base image digests, Alpine OpenSSL package, pnpm, repo lockfile, and the
+Playwright package and its integrity. The build
+requires the pinned OpenSSL package to remain available
 in the Alpine repository.
 Image and browser-driver acquisition, Prisma client generation, and the Next.js
 font build may require public package and asset access. The production-mode app,
@@ -33,9 +38,13 @@ rehearsal. A separate ingress publishes a random loopback port and proxies to
 the web service. It validates the canonical host, overwrites the client IP,
 preserves Origin and admission headers, and keeps admission closed until the
 cutover check passes. The harness rejects inherited Selenium remote settings.
-It launches the local browser with a limited environment and stores its
-profile, Playwright artifacts, and Crashpad database in the run's private
-scratch directory. This topology checks the application's trusted proxy
+The host smoke driver attaches to Playwright 1.58.2 inside a non-root
+container. Chromium and Crashpad use container-local temporary storage and
+share a private PID namespace. The browser side can reach ingress through a
+dedicated internal network. Docker publishes only the application ingress.
+The Playwright control connection uses a single authenticated host loopback
+upgrade carried over Docker exec streams. The runner receives no Docker
+socket, host mounts, or database credentials. This topology checks the application's trusted proxy
 behavior. Actual beta access policy and TLS termination need a separately
 authorized staging rehearsal.
 
@@ -43,13 +52,12 @@ Every invocation generates a new Compose project, credentials, image tag,
 database volume, and browser profile. It starts the existing worker entry
 point, which also runs the reconciler. Redis persistence is disabled to make
 loss of dispatch hints observable. The normal exit and signal handlers close
-the gate, stop verified browser processes created by the launcher, and
-remove only the generated Docker project's resources and image tag. Cleanup
-records browser member PIDs, process groups, and start times so it can verify
-ownership if the group leader exits first. Cleanup refreshes each process's
-identity before signaling its PID. A detached Crashpad process is checked
-independently and must match both the OS-reported executable and this run's
-database path. An unverified group left running blocks a successful result.
+the gate and remove only the generated Docker project's resources and image tags.
+Teardown atomically moves the writable gate directory before asking the
+smoke supervisor to stop. Late writes to an already opened marker land in
+the retired directory. Ingress only evaluates the active directory.
+The host stops Chromium and Crashpad through project-scoped container teardown.
+It does not inspect or signal browser process IDs.
 Each managed command runs under a supervisor that can signal only its own
 live process group. The shell requests shutdown through private scratch and
 Docker cleanup requests it through IPC. Docker teardown and resource checks
@@ -63,8 +71,11 @@ Do not use host-wide pruning. If the process dies before cleanup, use the exact
 project and local Docker context from the run to list each resource by
 `com.docker.compose.project=$project`. Verify ownership of every returned
 resource before stopping or deleting it. Remove only those IDs and the run's
-unique image tag. Treat the scratch dump as private even though its content is
+two unique image tags. Treat the scratch dump as private even though its content is
 synthetic.
+
+See the [browser isolation decision](phase-5a1-browser-isolation.md) for
+trade-offs and verification status.
 
 ## Verification checklist
 

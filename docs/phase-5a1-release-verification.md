@@ -79,6 +79,50 @@ The 808 application tests, 45 focused tests, three production auth checks,
 lint, typecheck, and production build passed. The production release gates
 below still apply.
 
+## Containerized browser candidate
+
+The real ARM64 probe used Chromium running as `pwuser` in the browser
+service. The host controller and a page shared a cookie at the canonical
+ingress origin. The page WebSocket probe could not connect to the Playwright
+control listener. A container-local Chromium crash disconnected Playwright.
+Docker removed the probe's browser, network, and generated image tag.
+Concurrent ARM64 infrastructure probes also checked distinct PID and IPC
+namespaces, zero effective capabilities, and no default network route.
+
+The ingress regression captured a 202 with the old flat marker. After the
+directory transition was implemented, a write through the retired gate's
+already opened file returned 503 for the next ingress request and did not
+reach the upstream. All 23 current rehearsal fixtures passed. The original
+20 fixtures ran successfully with the gate correction before the
+container-specific assertions replaced the host-browser cleanup cases.
+
+The fresh application checks passed with 808 full-suite, 45 focused, and 3
+production-auth checks. Lint, typecheck, and the production build passed.
+The exact pinned ARM64 application image also built successfully.
+
+An earlier run stopped before starting services when the host had 4.8 GiB
+free, below the 5 GiB reserve. After storage recovery, the first full run
+verified all 19 migrations and runtime grants, then failed at browser startup.
+The private build-context umask left the runner script unreadable to `pwuser`.
+A lifecycle regression detected the missing read permission. The fix makes
+only that non-secret file readable within the private build context. The failed
+run completed scoped teardown.
+
+The corrected ARM64 run (`ff-rehearsal-04bc631d544a8627`) passed with Docker
+Engine 29.9.3, Playwright 1.58.2, and Chromium 145.0.7632.0. It verified the
+19 migrations and runtime grants before and after restore, browser-driven
+creation and publishing, authenticated manual execution, workspace history,
+tenant isolation, idempotent replay, actor and workspace rate limits, and the
+active execution quota. Redis and worker replacement recovered both queued
+runs. The ingress and application independently denied admission before
+cutover and during rollback. Backup, restore, and replay passed. The harness
+printed `REHEARSAL PASS` and exited 0 after checking teardown. Independent
+Docker inspection found no project containers, networks, volumes, or image
+tags. The lowest sampled host free space across the resumed runs was 40.35 GiB.
+The concurrent fixture run had one failure before smoke readiness. A rerun
+without the Docker rehearsal running passed all 23 fixtures, including the
+interruption case.
+
 ## Dependency audit of the pinned application
 
 Fresh `pnpm audit --prod --json` reported **4 high and 14 moderate** advisories.
