@@ -1,0 +1,112 @@
+services:
+  db:
+    networks: [backend]
+    image: postgres:16.4-alpine@sha256:5660c2cbfea50c7a9127d17dc4e48543eedd3d7a41a595a2dfa572471e37e64c
+    environment:
+      POSTGRES_USER: rehearsal_admin
+      POSTGRES_PASSWORD: ${REHEARSAL_ADMIN_PASSWORD:?}
+      POSTGRES_DB: postgres
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U rehearsal_admin -d postgres"]
+      interval: 1s
+      timeout: 3s
+      retries: 45
+  redis:
+    networks: [backend]
+    image: redis:7.2-alpine@sha256:2c933526722b4126a61d5c170f766dc159adf97682f0b1cbbc27b1666ba96d84
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory-policy", "noeviction"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 1s
+      timeout: 2s
+      retries: 30
+  ingress:
+    image: ${REHEARSAL_IMAGE:?}
+    command: ["node", "/rehearsal/ingress.mjs"]
+    environment:
+      AUTH_URL: ${REHEARSAL_ORIGIN:?}
+    ports:
+      - "127.0.0.1:${REHEARSAL_PORT:?}:3080"
+    volumes:
+      - ./ingress.mjs:/rehearsal/ingress.mjs:ro
+      - ${REHEARSAL_CONTROL:?}:/rehearsal/control:ro
+    networks: [backend, frontend, browser_frontend]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+  browser:
+    image: ${REHEARSAL_BROWSER_IMAGE:?}
+    user: pwuser
+    init: true
+    ipc: private
+    networks: [browser_frontend]
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=512m,mode=1777
+    shm_size: 256m
+    mem_limit: 1g
+    pids_limit: 256
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      REHEARSAL_ORIGIN: ${REHEARSAL_ORIGIN:?}
+      HOME: /tmp/browser-home
+    healthcheck:
+      test: ["CMD", "node", "-e", "const s=require('node:net').connect(3700,'127.0.0.1');s.on('connect',()=>s.end());s.on('error',()=>process.exit(1))"]
+      interval: 1s
+      timeout: 2s
+      retries: 30
+  web:
+    networks: [backend]
+    image: ${REHEARSAL_IMAGE:?}
+    init: true
+    working_dir: /app/apps/web
+    command: ["node", "server.mjs"]
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://rehearsal_runtime:${REHEARSAL_RUNTIME_PASSWORD:?}@db:5432/${REHEARSAL_DB_NAME:-rehearsal}?schema=public
+      REDIS_URL: redis://redis:6379
+      AUTH_URL: ${REHEARSAL_ORIGIN:?}
+      AUTH_SECRET: ${REHEARSAL_AUTH_SECRET:?}
+      HOST: 0.0.0.0
+      PORT: 3000
+      TRUST_PROXY: "true"
+      TRUSTED_PROXY_IPS: ${REHEARSAL_INGRESS_IP:-127.0.0.1}
+      MANUAL_EXECUTION_ADMISSION_DISABLED: ${REHEARSAL_ADMISSION_DISABLED:-true}
+      FLOWFORGE_DEV_INVITE_LINKS: "false"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+  worker:
+    networks: [backend]
+    image: ${REHEARSAL_IMAGE:?}
+    init: true
+    working_dir: /app/apps/worker
+    command: ["node", "--import", "tsx", "src/index.ts"]
+    stop_grace_period: 20s
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://rehearsal_runtime:${REHEARSAL_RUNTIME_PASSWORD:?}@db:5432/${REHEARSAL_DB_NAME:-rehearsal}?schema=public
+      REDIS_URL: redis://redis:6379
+      LOG_LEVEL: info
+      WORKER_CONCURRENCY: 2
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+  migrate:
+    networks: [backend]
+    image: ${REHEARSAL_IMAGE:?}
+    profiles: [migration]
+    command: ["pnpm", "--filter", "@flowforge/db", "exec", "prisma", "migrate", "deploy", "--schema", "prisma/schema.prisma"]
+    environment:
+      DATABASE_URL: postgresql://rehearsal_owner:${REHEARSAL_OWNER_PASSWORD:?}@db:5432/${REHEARSAL_DB_NAME:-rehearsal}?schema=public
+networks:
+  backend:
+    internal: true
+  frontend: {}
+  browser_frontend:
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+volumes:
+  postgres: {}
