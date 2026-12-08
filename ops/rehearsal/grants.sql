@@ -8,7 +8,8 @@ TO rehearsal_runtime;
 GRANT SELECT, INSERT ON "WorkflowPublished", "ManualExecutionReceipt" TO rehearsal_runtime;
 GRANT SELECT ON "HttpQuotaPolicy" TO rehearsal_runtime;
 GRANT SELECT, INSERT, UPDATE ("releasedAt", "releaseReason") ON "HttpAdmission" TO rehearsal_runtime;
+GRANT SELECT, INSERT, DELETE, UPDATE ("keyVersion", "wrappedKey", "ciphertext", "updatedAt", "rotatedAt")
+  ON "Credential" TO rehearsal_runtime;
 -- Webhook and schedule triggers. Runtime rotates/revokes webhook tokens and
 -- keeps the active-version schedule in sync; the worker advances schedules.
 GRANT SELECT, INSERT, UPDATE, DELETE ON "WorkflowWebhook", "WorkflowSchedule" TO rehearsal_runtime;
-

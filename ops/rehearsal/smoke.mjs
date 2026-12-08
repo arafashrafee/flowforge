@@ -131,7 +131,7 @@ function verifyDatabase() {
     ('Workflow', true, true, true), ('WorkflowDraft', true, true, false),
     ('WorkflowPublished', true, false, false), ('WorkflowExecution', true, true, false),
     ('ManualExecutionReceipt', true, false, false), ('HttpQuotaPolicy', false, false, false),
-    ('HttpAdmission', true, false, false)
+    ('HttpAdmission', true, false, false), ('Credential', true, false, true)
   ) AS expected(name, can_insert, can_update, can_delete)
   WHERE NOT has_table_privilege(format('%I', name), 'SELECT')
     OR has_table_privilege(format('%I', name), 'INSERT') <> can_insert
@@ -139,6 +139,15 @@ function verifyDatabase() {
     OR has_table_privilege(format('%I', name), 'DELETE') <> can_delete
     OR has_table_privilege(format('%I', name), 'TRUNCATE, REFERENCES, TRIGGER');`,
   { role: "rehearsal_runtime" }), "0");
+  // Credential rows: rotation/rewrap columns only; tenant, id, type and header are immutable.
+  assert.equal(db(`SELECT has_column_privilege('"Credential"', 'ciphertext', 'UPDATE'),
+    has_column_privilege('"Credential"', 'wrappedKey', 'UPDATE'),
+    has_column_privilege('"Credential"', 'keyVersion', 'UPDATE'),
+    has_column_privilege('"Credential"', 'organizationId', 'UPDATE'),
+    has_column_privilege('"Credential"', 'id', 'UPDATE'),
+    has_column_privilege('"Credential"', 'type', 'UPDATE'),
+    has_column_privilege('"Credential"', 'headerName', 'UPDATE');`,
+  { role: "rehearsal_runtime" }), "t|t|t|f|f|f|f");
   assert.equal(db(`SELECT has_schema_privilege('public', 'CREATE'),
     has_database_privilege(current_database(), 'CREATE, TEMPORARY'),
     has_database_privilege('postgres', 'CONNECT, TEMPORARY'),

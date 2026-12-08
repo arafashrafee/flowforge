@@ -25,6 +25,7 @@ model Organization {
   executions        WorkflowExecution[]
   invitations       OrganizationInvitation[]
   httpQuotaPolicies HttpQuotaPolicy[]
+  credentials       Credential[]
   workflowWebhooks  WorkflowWebhook[]
   workflowSchedules WorkflowSchedule[]
 }
@@ -45,6 +46,7 @@ model User {
   passwordHash         String?
 
   draftsUpdated       WorkflowDraft[]     @relation("UserDrafts")
+  createdCredentials  Credential[]        @relation("CreatedCredentials")
   publishedBy         WorkflowPublished[]
   triggeredExecutions WorkflowExecution[]
   createdWebhooks     WorkflowWebhook[]
@@ -304,4 +306,39 @@ model WorkflowSchedule {
 
   @@index([nextRunAt])
   @@index([organizationId])
+}
+
+enum CredentialType {
+  BEARER_TOKEN
+  API_KEY_HEADER
+}
+
+/// Tenant-owned secret for HTTP Request nodes (Phase 6B). Only authenticated
+/// envelope ciphertext is stored: `ciphertext` is AES-256-GCM under a random
+/// per-record data key, and `wrappedKey` is that data key sealed by the master
+/// key identified by `keyVersion` (CREDENTIAL_ENCRYPTION_KEY, never in the DB).
+/// Both seals bind organizationId and id as associated data, so a row copied to
+/// another tenant or id fails authentication. Never select the two byte columns
+/// into DTOs, logs or workflow JSON. Length and shape CHECKs live in the SQL
+/// migration 20261208090000_credentials_vault.
+model Credential {
+  id             String         @id @db.Uuid
+  organizationId String
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  type           CredentialType
+  /// Non-secret header name for API_KEY_HEADER; null for BEARER_TOKEN.
+  headerName     String?
+  keyVersion     Int
+  wrappedKey     Bytes
+  ciphertext     Bytes
+  createdById    String?
+  createdBy      User?          @relation("CreatedCredentials", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  rotatedAt      DateTime?
+
+  @@unique([organizationId, name])
+  @@index([keyVersion])
+  @@index([createdById])
 }

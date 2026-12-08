@@ -1,5 +1,6 @@
 import { db, Prisma, type Workflow, type WorkflowDraft, type WorkflowPublished } from "@flowforge/db";
 import { isEligibleManualExecutionGraph } from "@flowforge/validation";
+import { findForeignCredentialIds } from "@/lib/server/repositories/credentials";
 
 export type WorkflowInput = {
   name: string;
@@ -315,6 +316,16 @@ export async function publishWorkflowVersion(
             (issue) => issue.severity === "error" || issue.severity === "warning",
           );
           if (blockingIssues.length > 0) return { ok: false, reason: "invalid" };
+
+          // Credential references are ids only and must belong to this tenant.
+          // The worker re-checks tenant binding at run time (fail closed).
+          const credentialIds = content.nodes.flatMap((node) => {
+            const config = node.data.config as { kind?: string; credentialId?: unknown };
+            return config.kind === "httpRequest" && typeof config.credentialId === "string" ? [config.credentialId] : [];
+          });
+          if ((await findForeignCredentialIds(organizationId, credentialIds, tx)).length > 0) {
+            return { ok: false, reason: "invalid" };
+          }
 
           const latest = await tx.workflowPublished.findFirst({
             where: { workflowId },

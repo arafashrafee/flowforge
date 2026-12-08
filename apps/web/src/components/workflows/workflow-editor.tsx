@@ -249,7 +249,11 @@ export type WorkflowEditorProps = {
   workflowName?: string | null;
   initialDraft?: WorkflowDraftContent | null;
   initialRevision?: number | null;
+  /** Tenant credential ids + names only (Phase 6B); never secrets. */
+  credentialOptions?: CredentialOption[];
 };
+
+type CredentialOption = { id: string; name: string };
 
 function normalizeWorkflowDraft(input: unknown): GraphState {
   if (!input || typeof input !== "object" || Array.isArray(input)) return initialGraph();
@@ -294,6 +298,7 @@ function WorkflowEditorInner({
   initialRevision = null,
   canPublish = false,
   canWrite = false,
+  credentialOptions = [],
 }: WorkflowEditorProps) {
   const initialGraph = useMemo(() => hydrateDraft(initialDraft), [initialDraft]);
   const [history, setHistory] = useState<{ past: GraphState[]; present: GraphState; future: GraphState[] }>({
@@ -865,6 +870,7 @@ function WorkflowEditorInner({
         ) : (
           <ConfigPanel
             node={selectedNode}
+            credentialOptions={credentialOptions}
             workflowId={workflowId}
             canPublish={canPublish}
             onPatchData={(patch) => updateNodeData(selectedNode.id, patch)}
@@ -884,10 +890,12 @@ type ConfigPanelProps = {
   onFieldFocusChange?: (value: boolean) => void;
   onPatchData: (patch: Partial<WorkflowEditorNodeData>) => void;
   onPatchConfig: (config: WorkflowNodeConfig) => void;
+  credentialOptions?: CredentialOption[];
 };
 
 function ConfigPanel({
   node,
+  credentialOptions = [],
   workflowId,
   canPublish,
   onFieldFocusChange,
@@ -1023,6 +1031,31 @@ function ConfigPanel({
             />
           </label>
           <label className="grid gap-1.5">
+            <span className="text-xs font-medium">Credential</span>
+            <select
+              value={config.credentialId ?? ""}
+              onChange={(event) => {
+                const { credentialId: _previous, ...rest } = config;
+                void _previous;
+                onPatchConfig((event.target.value ? { ...rest, credentialId: event.target.value } : rest) as WorkflowNodeConfig);
+              }}
+              onFocus={onFocus}
+              onBlur={onBlur}
+              className="h-9 rounded-lg border border-border bg-card px-3 text-sm outline-none transition focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              <option value="">No credential</option>
+              {config.credentialId && !credentialOptions.some((option) => option.id === config.credentialId) ? (
+                <option value={config.credentialId}>Unavailable credential</option>
+              ) : null}
+              {credentialOptions.map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.name}
+                </option>
+              ))}
+            </select>
+            <span className="text-[11px] text-muted-foreground">Stored as an ID only. Admins manage secrets under Integrations.</span>
+          </label>
+          <label className="grid gap-1.5">
             <span className="text-xs font-medium">Request body</span>
             <Input
               value={config.body}
@@ -1141,6 +1174,7 @@ export function WorkflowEditor(props: WorkflowEditorProps) {
         initialRevision={props.initialRevision}
         canPublish={props.canPublish}
         canWrite={props.canWrite}
+        credentialOptions={props.credentialOptions}
       />
     </ReactFlowProvider>
   );

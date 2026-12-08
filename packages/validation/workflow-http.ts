@@ -40,6 +40,8 @@ export const httpExecutionRequestSchema = z.object({
   url: httpTargetUrlSchema,
   headers: z.array(z.never()).max(0),
   body: z.literal(""),
+  /** Credential id only. The worker resolves it under the execution's tenant. */
+  credentialId: z.string().uuid().optional(),
 }).strict();
 export type HttpExecutionRequest = z.infer<typeof httpExecutionRequestSchema>;
 
