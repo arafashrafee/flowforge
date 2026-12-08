@@ -350,6 +350,10 @@ export async function publishWorkflowVersion(
               updatedAt: new Date(),
             },
           });
+          const { syncWorkflowSchedule } = await import("@/lib/server/triggers/schedule-sync");
+          await syncWorkflowSchedule(tx, {
+            organizationId, workflowId, publishedVersionId: published.id, content,
+          });
 
           return {
             ok: true,
@@ -451,13 +455,17 @@ export async function activateWorkflowVersion(
 
         const target = await tx.workflowPublished.findUnique({
           where: { workflowId_version: { workflowId, version } },
-          select: { id: true },
+          select: { id: true, content: true },
         });
         if (!target) return { ok: false, reason: "not_found" };
 
         await tx.workflow.update({
           where: { id: workflowId },
           data: { activeVersionId: target.id, updatedAt: new Date() },
+        });
+        const { syncWorkflowSchedule } = await import("@/lib/server/triggers/schedule-sync");
+        await syncWorkflowSchedule(tx, {
+          organizationId, workflowId, publishedVersionId: target.id, content: target.content,
         });
         return { ok: true, activeVersionId: target.id };
       }, { isolationLevel: "Serializable" });

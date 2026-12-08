@@ -1,4 +1,9 @@
-import { workflowDraftContentSchema, type WorkflowDraftContent } from "./workflow-draft.js";
+import {
+  isWorkflowTriggerType,
+  workflowDraftContentSchema,
+  type WorkflowDraftContent,
+  type WorkflowTriggerType,
+} from "./workflow-draft.js";
 
 type GraphEdge = WorkflowDraftContent["edges"][number];
 
@@ -26,7 +31,7 @@ export function parseWorkflowExecutionGraph(snapshot: unknown): WorkflowDraftCon
     incoming.get(edge.target)!.push(edge);
   }
 
-  const triggers = nodes.filter((node) => node.type === "manualTrigger");
+  const triggers = nodes.filter((node) => isWorkflowTriggerType(node.type));
   if (triggers.length !== 1 || incoming.get(triggers[0]!.id)!.length !== 0) return null;
 
   for (const node of nodes) {
@@ -75,12 +80,27 @@ export function parseWorkflowExecutionGraph(snapshot: unknown): WorkflowDraftCon
   return parsed.data;
 }
 
-/** Manual admission permits only production-supported nodes, across all branches. */
-export function isEligibleManualExecutionGraph(snapshot: unknown): boolean {
+/** The single start node of a structurally valid graph. */
+export function findWorkflowTrigger(graph: WorkflowDraftContent): WorkflowDraftContent["nodes"][number] {
+  return graph.nodes.find((node) => isWorkflowTriggerType(node.type))!;
+}
+
+/**
+ * Admission permits only production-supported nodes, across all branches.
+ * Pass a trigger type to also require that the graph starts with it.
+ */
+export function isEligibleExecutionGraph(snapshot: unknown, trigger?: WorkflowTriggerType): boolean {
   const graph = parseWorkflowExecutionGraph(snapshot);
-  return graph !== null && graph.nodes.every((node) => {
+  if (graph === null) return false;
+  if (trigger !== undefined && findWorkflowTrigger(graph).type !== trigger) return false;
+  return graph.nodes.every((node) => {
     const config = node.data.config;
-    return config.kind === "manualTrigger" || config.kind === "delay" ||
+    return isWorkflowTriggerType(config.kind) || config.kind === "delay" ||
       (config.kind === "condition" && !config.nodeOutput);
   });
+}
+
+/** Any trigger type may be started manually by an ADMIN, e.g. to test it. */
+export function isEligibleManualExecutionGraph(snapshot: unknown): boolean {
+  return isEligibleExecutionGraph(snapshot);
 }

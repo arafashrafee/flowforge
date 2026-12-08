@@ -10,6 +10,7 @@ import { startHealthReporter } from "./health.js";
 import { installGracefulShutdown } from "./shutdown.js";
 import { QUEUE_NAMES } from "./queues.js";
 import { startExecutionReconciler } from "./execution-reconciler.js";
+import { startScheduleDispatcher } from "./schedule-dispatcher.js";
 
 /**
  * Worker bootstrap (Phase 0.3).
@@ -63,12 +64,16 @@ async function main(): Promise<void> {
 
   const health = startHealthReporter(redis, logger, { workerId, pid: process.pid });
   const reconciler = startExecutionReconciler(queue, logger);
+  const scheduler = startScheduleDispatcher(logger);
 
   worker.on("error", (err) => {
     logger.error({ errorName: safeErrorName(err) }, "worker error event");
   });
 
-  installGracefulShutdown({ worker, queue, queueEvents, redis, health, logger, stopReconciler: reconciler.close });
+  installGracefulShutdown({ worker, queue, queueEvents, redis, health, logger, stopReconciler: () => {
+    scheduler.close();
+    reconciler.close();
+  } });
 
   logger.info("worker ready — listening for jobs");
 }
