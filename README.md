@@ -62,6 +62,11 @@ docker compose exec redis redis-cli get flowforge:worker:health
 | Shutdown | SIGTERM/SIGINT → stop heartbeat → drain in-flight jobs → close connections; deadline guard 15s; second signal exits immediately |
 | Env | validated by `@flowforge/validation` `workerEnvSchema` (REDIS_URL, WORKER_CONCURRENCY, LOG_LEVEL) |
 
+## Triggers
+
+Workflows start manually, from an authenticated webhook, or on a fixed
+schedule. See [webhook and schedule triggers](docs/phase-6a-webhook-schedule-triggers.md).
+
 ## Commands
 
 | Command | Purpose |

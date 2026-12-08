@@ -43,7 +43,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       );
     }
     return NextResponse.json(
-      { error: "Workflow cannot be published: the draft must validate successfully and contain an exactly one valid Manual Trigger." },
+      { error: "Workflow cannot be published: the draft must validate successfully and contain exactly one valid trigger node." },
       { status: 422 },
     );
   }

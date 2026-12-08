@@ -174,3 +174,29 @@ describe("durable delay traversal", () => {
     ]) expect(() => runWorkflowSnapshot(graph, {}, checkpoint)).toThrowError(expect.objectContaining({ code: "INVALID_CHECKPOINT" }));
   });
 });
+
+describe("automated trigger start nodes", () => {
+  it.each(["webhookTrigger", "scheduleTrigger"] as const)("starts a %s graph like a manual trigger", (kind) => {
+    const start = {
+      ...trigger,
+      type: kind,
+      data: {
+        ...trigger.data,
+        kind,
+        config: kind === "scheduleTrigger"
+          ? { kind, label: "Start", description: "", every: 5, unit: "minutes" }
+          : { kind, label: "Start", description: "" },
+      },
+    };
+    const graph = {
+      schemaVersion: 1,
+      nodes: [start, condition("check")],
+      edges: [{ id: "e1", source: "trigger", target: "check" }],
+    };
+    expect(runWorkflowSnapshot(graph, { state: "ready" })).toEqual({
+      steps: ["trigger", "check"],
+      decisions: [{ nodeId: "check", branch: "true" }],
+    });
+  });
+});
+
