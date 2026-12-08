@@ -18,14 +18,16 @@ model Organization {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  users       User[]
-  members     OrganizationMember[]
-  activeUsers User[]                   @relation("ActiveOrganization")
-  workflows   Workflow[]
-  executions  WorkflowExecution[]
-  invitations OrganizationInvitation[]
+  users             User[]
+  members           OrganizationMember[]
+  activeUsers       User[]                   @relation("ActiveOrganization")
+  workflows         Workflow[]
+  executions        WorkflowExecution[]
+  invitations       OrganizationInvitation[]
   httpQuotaPolicies HttpQuotaPolicy[]
   credentials       Credential[]
+  workflowWebhooks  WorkflowWebhook[]
+  workflowSchedules WorkflowSchedule[]
 }
 
 model User {
@@ -47,6 +49,7 @@ model User {
   createdCredentials  Credential[]        @relation("CreatedCredentials")
   publishedBy         WorkflowPublished[]
   triggeredExecutions WorkflowExecution[]
+  createdWebhooks     WorkflowWebhook[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -100,6 +103,14 @@ enum InvitationStatus {
   EXPIRED
 }
 
+/// Who started an execution. MANUAL rows name a user; automated rows carry a
+/// triggerKey instead (enforced by a migration CHECK).
+enum WorkflowTriggerSource {
+  MANUAL
+  WEBHOOK
+  SCHEDULE
+}
+
 enum WorkflowExecutionStatus {
   QUEUED
   RUNNING
@@ -120,6 +131,8 @@ model Workflow {
   activeVersion   WorkflowPublished?  @relation("ActiveVersion", fields: [activeVersionId], references: [id])
   versions        WorkflowPublished[] @relation("WorkflowVersions")
   executions      WorkflowExecution[]
+  webhook         WorkflowWebhook?
+  schedule        WorkflowSchedule?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -152,6 +165,7 @@ model WorkflowPublished {
 
   activeWorkflow Workflow?           @relation("ActiveVersion")
   executions     WorkflowExecution[]
+  schedules      WorkflowSchedule[]
 
   @@unique([workflowId, version])
   @@index([workflowId, publishedAt])
@@ -165,8 +179,13 @@ model WorkflowExecution {
   workflow           Workflow                @relation(fields: [workflowId], references: [id], onDelete: Restrict)
   publishedVersionId String
   publishedVersion   WorkflowPublished       @relation(fields: [publishedVersionId], references: [id], onDelete: Restrict)
-  triggeredById      String
-  triggeredBy        User                    @relation(fields: [triggeredById], references: [id], onDelete: Restrict)
+  /// Set for MANUAL runs only.
+  triggeredById      String?
+  triggeredBy        User?                   @relation(fields: [triggeredById], references: [id], onDelete: Restrict)
+  triggerSource      WorkflowTriggerSource   @default(MANUAL)
+  /// Dedupe key for automated runs: the schedule slot or the webhook
+  /// Idempotency-Key. Unique per workflow and source.
+  triggerKey         String?
   input              Json                    @default("{}")
   status             WorkflowExecutionStatus @default(QUEUED)
   dispatchAttempts   Int                     @default(0)
@@ -189,6 +208,7 @@ model WorkflowExecution {
   manualReceipts ManualExecutionReceipt[]
 
   @@unique([id, organizationId])
+  @@unique([workflowId, triggerSource, triggerKey])
   @@index([organizationId, createdAt])
   @@index([workflowId, createdAt])
   @@index([publishedVersionId])
@@ -220,33 +240,72 @@ model ManualExecutionReceipt {
 /// Operator writes only. No runtime API or environment enablement.
 /// id is "fleet" or organizationId; enforced by a migration CHECK.
 model HttpQuotaPolicy {
-  id               String @id
-  organizationId   String? @unique
+  id               String        @id
+  organizationId   String?       @unique
   organization     Organization? @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  enabled          Boolean @default(false)
-  concurrencyLimit Int @default(0)
-  rateLimit        Int @default(0)
-  windowSeconds    Int @default(60)
+  enabled          Boolean       @default(false)
+  concurrencyLimit Int           @default(0)
+  rateLimit        Int           @default(0)
+  windowSeconds    Int           @default(60)
 }
 
 /// One durable rate charge and concurrency reservation per execution/node.
 /// Release never removes a charge. Runtime has no DELETE or charge UPDATE grant.
 model HttpAdmission {
-  id                 String @id
+  id                 String            @id
   executionId        String
   organizationId     String
   execution          WorkflowExecution @relation(fields: [executionId, organizationId], references: [id, organizationId], onDelete: Restrict, onUpdate: Restrict, map: "HttpAdmission_execution_fkey")
   nodeId             String
   claimToken         String
   checkpointRevision Int
-  chargedAt          DateTime @default(dbgenerated("date_trunc('milliseconds'::text, (statement_timestamp() AT TIME ZONE 'UTC'::text))")) @db.Timestamp(3)
-  releasedAt         DateTime? @db.Timestamp(3)
+  chargedAt          DateTime          @default(dbgenerated("date_trunc('milliseconds'::text, (statement_timestamp() AT TIME ZONE 'UTC'::text))")) @db.Timestamp(3)
+  releasedAt         DateTime?         @db.Timestamp(3)
   releaseReason      String?
+  // Active reservation partial indexes are maintained in the SQL migration.
 
   @@unique([executionId, nodeId])
   @@index([chargedAt])
   @@index([organizationId, chargedAt])
-  // Active reservation partial indexes are maintained in the SQL migration.
+}
+
+/// Inbound webhook credential for a workflow. Only a SHA-256 digest of the
+/// bearer token is stored; the token itself is shown once at creation.
+model WorkflowWebhook {
+  workflowId     String       @id
+  workflow       Workflow     @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  tokenDigest    String       @db.Char(64)
+  /// Last four characters of the token, for display only.
+  tokenHint      String       @db.VarChar(4)
+  createdById    String
+  createdBy      User         @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+  rotatedAt      DateTime     @default(now()) @db.Timestamptz(3)
+
+  @@index([organizationId])
+}
+
+/// Fixed-interval schedule for the active version of a workflow. Written when
+/// a schedule-triggered version becomes active; removed otherwise. The worker
+/// claims due rows with FOR UPDATE SKIP LOCKED.
+model WorkflowSchedule {
+  workflowId         String            @id
+  workflow           Workflow          @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  organizationId     String
+  organization       Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  publishedVersionId String
+  publishedVersion   WorkflowPublished @relation(fields: [publishedVersionId], references: [id], onDelete: Cascade)
+  intervalSeconds    Int
+  nextRunAt          DateTime          @db.Timestamptz(3)
+  lastRunAt          DateTime?         @db.Timestamptz(3)
+  /// QUEUED or SKIPPED_ACTIVE_LIMIT for the most recent slot.
+  lastOutcome        String?
+  updatedAt          DateTime          @updatedAt
+
+  @@index([nextRunAt])
+  @@index([organizationId])
 }
 
 enum CredentialType {

@@ -21,6 +21,7 @@ import {
 
 import "@xyflow/react/dist/style.css";
 
+import { ScheduleTriggerStatus, WebhookTriggerPanel } from "@/components/workflows/trigger-panels";
 import { WorkflowPublishing } from "@/components/workflows/workflow-publishing";
 
 import { Badge } from "@/components/ui/badge";
@@ -34,6 +35,8 @@ import type {
 
 export type WorkflowNodeType =
   | "manualTrigger"
+  | "webhookTrigger"
+  | "scheduleTrigger"
   | "httpRequest"
   | "condition"
   | "delay";
@@ -41,6 +44,9 @@ export type WorkflowNodeType =
 const httpMethods = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 const conditionOperators = ["equals", "not_equals", "greater_than", "less_than", "contains"] as const;
 const delayUnits = ["seconds", "minutes", "hours"] as const;
+const scheduleUnits = ["minutes", "hours", "days"] as const;
+const TRIGGER_KINDS: readonly WorkflowNodeType[] = ["manualTrigger", "webhookTrigger", "scheduleTrigger"];
+const isTriggerKind = (kind: WorkflowNodeType): boolean => TRIGGER_KINDS.includes(kind);
 
 export type WorkflowEditorNodeData = Record<string, unknown> & {
   kind: WorkflowNodeType;
@@ -51,17 +57,34 @@ export type WorkflowEditorNodeData = Record<string, unknown> & {
 
 const NODE_TYPES: readonly WorkflowNodeType[] = [
   "manualTrigger",
+  "webhookTrigger",
+  "scheduleTrigger",
   "httpRequest",
   "condition",
   "delay",
 ];
 
 const DEFAULT_CONFIGURATION: Record<WorkflowNodeType, WorkflowNodeConfig> = {
-  manualTrigger: { kind: "manualTrigger", label: "Manual Trigger", description: "Start this workflow manually." },
+  manualTrigger: { kind: "manualTrigger", label: "Manual Trigger", description: "Visual node definition" },
+  webhookTrigger: { kind: "webhookTrigger", label: "Webhook Trigger", description: "Visual node definition" },
+  scheduleTrigger: { kind: "scheduleTrigger", label: "Schedule Trigger", description: "Visual node definition", every: 1, unit: "hours" },
   httpRequest: { kind: "httpRequest", method: "GET", url: "", headers: [], body: "" },
   condition: { kind: "condition", field: "", operator: "equals", value: "" },
   delay: { kind: "delay", amount: 30, unit: "seconds" },
 };
+
+const NODE_METADATA: Record<WorkflowNodeType, { label: string; description: string }> = {
+  manualTrigger: { label: "Manual Trigger", description: "Start a run from the FlowForge app." },
+  webhookTrigger: { label: "Webhook Trigger", description: "Start a run from an authenticated HTTP POST." },
+  scheduleTrigger: { label: "Schedule Trigger", description: "Start a run on a fixed interval." },
+  httpRequest: { label: "HTTP Request", description: "Send a request to an endpoint." },
+  condition: { label: "Condition", description: "Branch a run based on a rule." },
+  delay: { label: "Delay", description: "Wait before continuing." },
+};
+
+function defaultNodeConfig(kind: WorkflowNodeType): WorkflowNodeConfig {
+  return structuredClone(DEFAULT_CONFIGURATION[kind]);
+}
 
 const MAX_HISTORY = 50;
 
@@ -158,8 +181,8 @@ function WorkflowCard({ data, selected, validationSeverity }: { data: WorkflowEd
         selected && "ring-2 ring-accent border-accent",
       )}
     >
-      {data.kind !== "manualTrigger" ? <Handle type="target" position={Position.Left} className="!size-3 !border !border-border !bg-card" /> : null}
-      {data.kind === "manualTrigger" ? <Handle type="source" position={Position.Right} className="!size-3 !border !border-border !bg-card" /> : null}
+      {!isTriggerKind(data.kind) ? <Handle type="target" position={Position.Left} className="!size-3 !border !border-border !bg-card" /> : null}
+      {isTriggerKind(data.kind) ? <Handle type="source" position={Position.Right} className="!size-3 !border !border-border !bg-card" /> : null}
       {data.kind === "httpRequest" || data.kind === "delay" ? <Handle type="source" position={Position.Right} className="!size-3 !border !border-border !bg-accent" /> : null}
       {data.kind === "condition" ? (
         <>
@@ -174,7 +197,7 @@ function WorkflowCard({ data, selected, validationSeverity }: { data: WorkflowEd
         </div>
       </div>
       <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-        {data.kind === "manualTrigger" ? "Trigger" : "Step"}
+        {isTriggerKind(data.kind) ? "Trigger" : "Step"}
       </div>
     </div>
   );
@@ -189,6 +212,8 @@ function WorkflowNode(props: { id: string; data: WorkflowEditorNodeData; selecte
 
 const workflowNodeTypes = {
   manualTrigger: WorkflowNode,
+  webhookTrigger: WorkflowNode,
+  scheduleTrigger: WorkflowNode,
   httpRequest: WorkflowNode,
   condition: WorkflowNode,
   delay: WorkflowNode,
@@ -395,17 +420,9 @@ function WorkflowEditorInner({
           position: { x: 120 + (index % 4) * 220, y: 96 + Math.floor(index / 4) * 160 },
           data: {
             kind,
-            label: kind === "manualTrigger" ? "Manual Trigger" : kind === "httpRequest" ? "HTTP Request" : kind === "condition" ? "Condition" : "Delay",
+            label: NODE_METADATA[kind].label,
             description: "Visual node definition",
-            config: (
-              kind === "manualTrigger"
-                ? { kind, label: "Manual Trigger", description: "Visual node definition" }
-                : kind === "httpRequest"
-                  ? { kind, method: "GET", url: "", headers: [], body: "" }
-                  : kind === "condition"
-                    ? { kind, field: "", operator: "equals", value: "" }
-                    : { kind, amount: 30, unit: "seconds" }
-            ) as WorkflowNodeConfig,
+            config: defaultNodeConfig(kind),
           },
         },
       ],
@@ -426,7 +443,7 @@ function WorkflowEditorInner({
   const onDrop = useCallback((event: React.DragEvent<HTMLDivElement>) => {
     event.preventDefault();
     const rawKind = event.dataTransfer.getData("application/reactflow");
-    if (!(rawKind === "manualTrigger" || rawKind === "httpRequest" || rawKind === "condition" || rawKind === "delay")) return;
+    if (!NODE_TYPES.includes(rawKind as WorkflowNodeType)) return;
     const kind = rawKind as WorkflowNodeType;
     const position = screenToFlowPosition({ x: event.clientX, y: event.clientY });
     const node = {
@@ -435,15 +452,9 @@ function WorkflowEditorInner({
       position,
       data: {
         kind,
-        label: kind === "manualTrigger" ? "Manual Trigger" : kind === "httpRequest" ? "HTTP Request" : kind === "condition" ? "Condition" : "Delay",
+        label: NODE_METADATA[kind].label,
         description: "Visual node definition",
-        config: (kind === "manualTrigger"
-          ? { kind, label: "Manual Trigger", description: "Visual node definition" }
-          : kind === "httpRequest"
-            ? { kind, method: "GET", url: "", headers: [], body: "" }
-            : kind === "condition"
-              ? { kind, field: "", operator: "equals", value: "" }
-              : { kind, amount: 30, unit: "seconds" }) as WorkflowNodeConfig,
+        config: defaultNodeConfig(kind),
       },
     };
     commitGraph([...nodes, node], edges);
@@ -460,8 +471,8 @@ function WorkflowEditorInner({
   const updateNodeConfig = useCallback((nodeId: string, config: WorkflowNodeConfig) => {
     const node = nodes.find((item) => item.id === nodeId);
     if (!node) return;
-    const labelPatch = config.kind === "manualTrigger" ? { label: config.label } : {};
-    const descriptionPatch = config.kind === "manualTrigger" ? { description: config.description } : {};
+    const labelPatch = "label" in config ? { label: config.label } : {};
+    const descriptionPatch = "description" in config ? { description: config.description } : {};
     updateNodeData(nodeId, {
       ...(labelPatch as Partial<WorkflowEditorNodeData>),
       ...(descriptionPatch as Partial<WorkflowEditorNodeData>),
@@ -702,20 +713,13 @@ function WorkflowEditorInner({
           </p>
           <h2 className="mt-1 text-base font-semibold tracking-tight">Foundational nodes</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Save your draft and publish a version when it is ready. Execution is reserved for a later phase.
+            Start with one trigger, then save and publish. The published version runs manually, by webhook or on its schedule.
           </p>
         </div>
 
         <div className="grid gap-2">
           {NODE_TYPES.map((kind) => {
-            const metadata =
-              kind === "manualTrigger"
-                ? { label: "Manual Trigger", description: "Start a run from the FlowForge app." }
-                : kind === "httpRequest"
-                  ? { label: "HTTP Request", description: "Send a request to an endpoint." }
-                  : kind === "condition"
-                    ? { label: "Condition", description: "Branch a run based on a rule." }
-                    : { label: "Delay", description: "Wait before continuing." };
+            const metadata = NODE_METADATA[kind];
             return (
               <button
                 key={kind}
@@ -867,6 +871,8 @@ function WorkflowEditorInner({
           <ConfigPanel
             node={selectedNode}
             credentialOptions={credentialOptions}
+            workflowId={workflowId}
+            canPublish={canPublish}
             onPatchData={(patch) => updateNodeData(selectedNode.id, patch)}
             onPatchConfig={(config) => updateNodeConfig(selectedNode.id, config)}
           />
@@ -879,6 +885,8 @@ function WorkflowEditorInner({
 
 type ConfigPanelProps = {
   node: Node<WorkflowEditorNodeData>;
+  workflowId: string | null;
+  canPublish: boolean;
   onFieldFocusChange?: (value: boolean) => void;
   onPatchData: (patch: Partial<WorkflowEditorNodeData>) => void;
   onPatchConfig: (config: WorkflowNodeConfig) => void;
@@ -888,6 +896,8 @@ type ConfigPanelProps = {
 function ConfigPanel({
   node,
   credentialOptions = [],
+  workflowId,
+  canPublish,
   onFieldFocusChange,
   onPatchData,
   onPatchConfig,
@@ -940,6 +950,50 @@ function ConfigPanel({
           />
           <p className="text-xs text-muted-foreground">Starts this workflow when an admin runs its published version.</p>
         </label>
+      ) : null}
+
+      {config.kind === "webhookTrigger" ? (
+        <WebhookTriggerPanel workflowId={workflowId} canPublish={canPublish} />
+      ) : null}
+
+      {config.kind === "scheduleTrigger" ? (
+        <>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="grid gap-1.5">
+              <span className="text-xs font-medium">Run every</span>
+              <Input
+                type="number"
+                min="1"
+                step="1"
+                value={config.every}
+                onChange={(event) => {
+                  const every = Number(event.target.value);
+                  onPatchConfig({ ...config, every: Number.isFinite(every) ? Math.trunc(every) : 0 } as WorkflowNodeConfig);
+                }}
+                onFocus={onFocus}
+                onBlur={onBlur}
+              />
+            </label>
+            <label className="grid gap-1.5">
+              <span className="text-xs font-medium">Unit</span>
+              <select
+                value={config.unit}
+                onChange={(event) =>
+                  onPatchConfig({ ...config, unit: event.target.value as (typeof scheduleUnits)[number] } as WorkflowNodeConfig)
+                }
+                onFocus={onFocus}
+                onBlur={onBlur}
+                className="h-9 rounded-lg border border-border bg-card px-3 text-sm outline-none transition focus-visible:ring-2 focus-visible:ring-accent"
+              >
+                {scheduleUnits.map((unit) => (
+                  <option key={unit} value={unit}>{unit}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <p className="text-xs text-muted-foreground">Between 1 minute and 30 days.</p>
+          <ScheduleTriggerStatus workflowId={workflowId} />
+        </>
       ) : null}
 
       {config.kind === "httpRequest" ? (
@@ -1106,20 +1160,6 @@ function ConfigPanel({
         </>
       ) : null}
 
-      {config.kind === "manualTrigger" ? (
-        <label className="grid gap-1.5">
-          <span className="text-xs font-medium">Trigger name</span>
-          <Input
-            value={config.label}
-            onChange={(event) =>
-              onPatchConfig({ ...config, label: event.target.value } as WorkflowNodeConfig)
-            }
-            onFocus={onFocus}
-            onBlur={onBlur}
-          />
-          <p className="text-xs text-muted-foreground">Execution starts manually in a later phase.</p>
-        </label>
-      ) : null}
     </div>
   );
 }

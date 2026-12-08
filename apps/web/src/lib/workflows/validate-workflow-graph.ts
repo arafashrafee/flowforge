@@ -1,5 +1,7 @@
 import type { Edge, Node } from "@xyflow/react";
 
+import { isWorkflowTriggerType } from "@flowforge/validation";
+
 import {
   workflowNodeConfigSchemas,
   type WorkflowEditorNodeData,
@@ -19,8 +21,8 @@ type GraphNode = Node<WorkflowEditorNodeData>;
 
 type EdgeWithKnown = Edge;
 
-function isManualTrigger(node: GraphNode | null | undefined): boolean {
-  return node?.data?.kind === "manualTrigger";
+function isTrigger(node: GraphNode | null | undefined): boolean {
+  return isWorkflowTriggerType(node?.data?.kind);
 }
 
 export function wouldCreateCycle(edges: EdgeWithKnown[], source: string, target: string): boolean {
@@ -96,12 +98,12 @@ export function validateWorkflowGraph(
       });
     }
 
-    const incomingToTrigger = isManualTrigger(targetNode);
+    const incomingToTrigger = isTrigger(targetNode);
     if (incomingToTrigger) {
       issues.push({
         code: "trigger-has-input",
         severity: "error",
-        message: "A manual trigger is a start node and cannot receive an incoming connection.",
+        message: "A trigger is a start node and cannot receive an incoming connection.",
         nodeIds: [targetNode.id],
         edgeIds: [edge.id],
       });
@@ -176,12 +178,12 @@ export function validateWorkflowGraph(
     });
   }
 
-  const triggerNodes = typedNodes.filter((node) => isManualTrigger(node));
+  const triggerNodes = typedNodes.filter((node) => isTrigger(node));
   if (triggerNodes.length === 0 && typedNodes.length > 0) {
     issues.push({
       code: "missing-trigger",
       severity: "error",
-      message: "A non-empty workflow needs one Manual Trigger node.",
+      message: "A non-empty workflow needs one trigger node (Manual, Webhook or Schedule).",
       nodeIds: typedNodes.map((node) => node.id),
     });
   }
@@ -190,7 +192,7 @@ export function validateWorkflowGraph(
     issues.push({
       code: "multiple-triggers",
       severity: "error",
-      message: "Only one Manual Trigger node is allowed in a runnable workflow.",
+      message: "Only one trigger node is allowed in a runnable workflow.",
       nodeIds: triggerNodes.map((node) => node.id),
     });
   }

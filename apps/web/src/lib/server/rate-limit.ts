@@ -26,6 +26,8 @@ export const AUTH_RATE_LIMITS = {
   inviteAccept: { limit: 20, windowSeconds: 600 },
   inviteResend: { limit: 20, windowSeconds: 3600 },
   credentialWrite: { limit: 60, windowSeconds: 3600 },
+  // Request flood guard for public webhooks; admission quotas live in the DB.
+  webhookIp: { limit: 300, windowSeconds: 60 },
 } as const;
 
 export type RateScope = keyof typeof AUTH_RATE_LIMITS;

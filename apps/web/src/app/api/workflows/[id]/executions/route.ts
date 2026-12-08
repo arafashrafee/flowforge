@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { workflowExecutionRequestSchema, z } from "@flowforge/validation";
 
 import { requireApiOrganizationContext, requireApiPermission } from "@/lib/server/authorization";
+import { readBoundedJsonBody } from "@/lib/server/read-json-body";
 import { createQueuedWorkflowExecution } from "@/lib/server/repositories/workflow-executions";
 
 type RouteContext = { params: Promise<{ id: string }> };
@@ -31,51 +32,6 @@ function canonicalOrigin(): string | null {
   return null;
 }
 
-async function readExecutionBody(request: Request): Promise<
-  | { ok: true; body: unknown }
-  | { ok: false; status: 400 | 413 }
-> {
-  const reader = request.body?.getReader();
-  if (!reader) return { ok: false, status: 400 };
-  const chunks: Uint8Array[] = [];
-  let byteLength = 0;
-  let timedOut = false;
-  const timer = setTimeout(() => {
-    timedOut = true;
-    void reader.cancel().catch(() => undefined);
-  }, 5000);
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      byteLength += value.byteLength;
-      if (byteLength > MAX_EXECUTION_REQUEST_BYTES) {
-        void reader.cancel().catch(() => undefined);
-        return { ok: false, status: 413 };
-      }
-      chunks.push(value);
-    }
-  } catch {
-    return { ok: false, status: 400 };
-  } finally {
-    clearTimeout(timer);
-    reader.releaseLock();
-  }
-
-  try {
-    const bytes = new Uint8Array(byteLength);
-    let offset = 0;
-    for (const chunk of chunks) {
-      bytes.set(chunk, offset);
-      offset += chunk.byteLength;
-    }
-    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-    return timedOut ? { ok: false, status: 400 } : { ok: true, body: JSON.parse(text) as unknown };
-  } catch {
-    return { ok: false, status: 400 };
-  }
-}
-
 export async function POST(request: Request, { params }: RouteContext): Promise<NextResponse> {
   const parsed = paramsSchema.safeParse(await params);
   if (!parsed.success) return NextResponse.json({ error: "Invalid workflow id." }, { status: 400 });
@@ -99,7 +55,7 @@ export async function POST(request: Request, { params }: RouteContext): Promise<
       return NextResponse.json({ error: "Invalid execution request." }, { status: 400 });
     }
 
-    const body = await readExecutionBody(request);
+    const body = await readBoundedJsonBody(request, MAX_EXECUTION_REQUEST_BYTES);
     if (!body.ok) {
       return NextResponse.json(
         { error: body.status === 413 ? "Execution input is too large." : "Invalid execution request." },

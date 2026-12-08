@@ -15,6 +15,7 @@ import { getToken, type JWT } from "next-auth/jwt";
  *
  *  - Invalid/absent session + protected page → 302 to /login?from=<path>
  *  - Valid session + /login or /signup       → 302 to /
+ *  - POST /api/hooks/workflows/:id           → pass through (token-authenticated)
  *  - Everything else (incl. all /api/*)      → pass through
  */
 
@@ -78,6 +79,11 @@ export async function proxy(request: NextRequest) {
   }
 
   if (pathname.startsWith(AUTH_API_PREFIX)) return NextResponse.next();
+
+  // Inbound webhooks authenticate with their own bearer token, never a session.
+  if (request.method === "POST" && /^\/api\/hooks\/workflows\/[^/]+$/.test(pathname)) {
+    return NextResponse.next();
+  }
 
   // Admission owns its live authentication and JSON 401 response.
   if (request.method === "POST" && /^\/api\/workflows\/[^/]+\/executions$/.test(pathname)) {

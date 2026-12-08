@@ -2,6 +2,8 @@ import {
   z,
   httpExecutionRequestSchema,
   type HttpExecutionRequest,
+  findWorkflowTrigger,
+  isWorkflowTriggerType,
   parseWorkflowExecutionGraph,
   workflowExecutionInputSchema,
   type WorkflowDraftContent,
@@ -161,7 +163,7 @@ function traverseSnapshot(snapshot: unknown, rawInput: unknown, rawCheckpoint: u
   let checkpoint: WorkflowCheckpoint | null = null;
   if (rawCheckpoint !== null) {
     checkpoint = parseWorkflowCheckpoint(rawCheckpoint);
-    let expected: string | null = graph.nodes.find((node) => node.type === "manualTrigger")!.id;
+    let expected: string | null = findWorkflowTrigger(graph).id;
     let decisionIndex = 0;
     const seen = new Set<string>();
     let outputIndex = 0;
@@ -178,7 +180,7 @@ function traverseSnapshot(snapshot: unknown, rawInput: unknown, rawCheckpoint: u
         if (!("phase" in checkpoint) && node.data.config.kind === "condition" && node.data.config.nodeOutput) return invalidCheckpoint();
         if ("phase" in checkpoint && decision.branch !== (compareCondition(node.data.config as Extract<WorkflowNodeConfig,{kind:"condition"}>,input,earlierOutputs) ? "true" : "false")) return invalidCheckpoint();
         expected = edges.find((edge) => edge.sourceHandle === decision.branch)?.target ?? null;
-      } else if (node.type === "manualTrigger" || node.type === "delay") {
+      } else if (isWorkflowTriggerType(node.type) || node.type === "delay") {
         expected = edges[0]?.target ?? null;
       } else if (node.type === "httpRequest" && "outputs" in checkpoint) {
         const output = checkpoint.outputs[outputIndex++];
@@ -206,7 +208,7 @@ function traverseSnapshot(snapshot: unknown, rawInput: unknown, rawCheckpoint: u
   const visited = new Set<string>(steps);
   let currentId: string | undefined = checkpoint
     ? checkpoint.nextNodeId ?? undefined
-    : graph.nodes.find((node) => node.type === "manualTrigger")!.id;
+    : findWorkflowTrigger(graph).id;
   while (currentId !== undefined) {
     if (steps.length >= MAX_WORKFLOW_STEPS) {
       throw new WorkflowRunError("STEP_LIMIT_EXCEEDED", "Workflow exceeded the execution step limit.");
@@ -224,7 +226,7 @@ function traverseSnapshot(snapshot: unknown, rawInput: unknown, rawCheckpoint: u
       return {...progress(), http: {nodeId: node.id, nextNodeId: edgesForNode[0]?.target ?? null, config: config.data}};
     }
     steps.push(currentNodeId);
-    if (node.type === "manualTrigger") {
+    if (isWorkflowTriggerType(node.type)) {
       currentId = edgesForNode[0]?.target;
       continue;
     }
