@@ -4,7 +4,9 @@ The policy opens no socket. `secure-request.ts` supplies real bounded DNS and
 direct TCP/TLS transport. The production processor has no HTTP capability and
 rejects selected HTTP nodes. The internal guarded processor factory imports only
 the policy and durable-attempt APIs; it is bound to deterministic stubs in tests.
-The real transport is never bound by a processor or worker bootstrap.
+The worker never binds this transport in-process. Phase 6C runs it inside the
+separate egress executor (`src/egress/`), and the worker reaches that executor
+over a signed internal channel; see [Phase 6C](../../../../docs/phase-6c-egress-executor.md).
 
 `httpExecutionRequestSchema` is separate from the legacy draft schema. It validates
 GET, a static HTTP(S) DNS-host URL and empty header/body fields; it does not authorize
@@ -88,6 +90,6 @@ Phase 3B3D. Guarded graph integration and earlier selected-path metadata conditi
 operands are described in [Phase 3B3E-A](../../../../docs/phase-3b3e-a-guarded-http-graph.md).
 The pending marker always precedes transport; uncertain recovery never resends.
 Fleet/tenant quota accounting is implemented in [Phase 3B3E-B1](../../../../docs/phase-3b3e-b1-http-admission-quotas.md).
-Real transport binding, editor/enablement, deployment egress controls and enablement
-security review remain future gates. HTTP stays disabled.
+Phase 6C binds the transport through the isolated egress executor behind the
+`HTTP_EXECUTION_ENABLED` operator switch, which defaults to off.
 See [transport boundaries](../../../../docs/phase-3b3c-secure-http-transport.md).

@@ -3,6 +3,7 @@ import { db, Prisma } from "@flowforge/db"
 import {
   findWorkflowTrigger,
   isEligibleExecutionGraph,
+  isHttpExecutionEnabled,
   parseWorkflowExecutionGraph,
   type WorkflowExecutionInput
 } from "@flowforge/validation"
@@ -204,7 +205,7 @@ export async function admitWebhookExecution(request: {
       const graph = parseWorkflowExecutionGraph(version.content)
       if (!graph || findWorkflowTrigger(graph).type !== "webhookTrigger")
         return { ok: false, reason: "not_webhook" }
-      if (!isEligibleExecutionGraph(version.content, "webhookTrigger"))
+      if (!isEligibleExecutionGraph(version.content, "webhookTrigger", { allowHttp: isHttpExecutionEnabled(process.env) }))
         return { ok: false, reason: "ineligible" }
 
       const [clock] = await tx.$queryRaw<

@@ -6,7 +6,7 @@ import https from "node:https";
 import { createResponseHeaderBudget, MAX_HTTP_RESPONSE_HEADER_BYTES as HEADER_LIMIT } from "./response-header-budget.js";
 import { createHttpTargetPolicy, assertHttpResponseStatus, HttpTargetPolicyError,
   type HttpConnectionTarget } from "./target-policy.js";
-import type { HttpCredentialHeader } from "../credentials/http-credential.js";
+import type { HttpCredentialHeader } from "../credentials/credential-header.js";
 
 export interface HttpResponseMetadata {
   readonly statusCode: number;

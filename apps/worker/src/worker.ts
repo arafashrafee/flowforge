@@ -1,4 +1,4 @@
-import { Worker, type JobsOptions, type Processor } from "bullmq";
+import { Worker, type Job, type JobsOptions, type Processor } from "bullmq";
 import type { Redis as RedisClient } from "ioredis";
 import type { Logger } from "./logger.js";
 import { QUEUE_NAMES } from "./queues.js";
@@ -35,6 +35,8 @@ export interface CreateWorkerOptions {
   concurrency?: number;
   /** Override the processor wholesale (used by tests to inject failing handlers). */
   processor?: Processor;
+  /** Execution processor with an HTTP capability; omitted means HTTP nodes stay rejected. */
+  executionProcessor?: (job: Job) => Promise<unknown>;
 }
 
 export function createWorker(opts: CreateWorkerOptions): Worker {
@@ -51,7 +53,9 @@ export function createWorker(opts: CreateWorkerOptions): Worker {
       return opts.processor(job);
     }
 
-    const handler = resolveProcessor(job.name);
+    const handler = job.name === JOB_NAMES.execution && opts.executionProcessor
+      ? opts.executionProcessor
+      : resolveProcessor(job.name);
     if (!handler) {
       // Unknown job names must fail loudly, not silently misbehave.
       throw new Error(`No processor registered for job name "${job.name}"`);

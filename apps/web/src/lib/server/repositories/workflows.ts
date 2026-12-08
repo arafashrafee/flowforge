@@ -1,5 +1,5 @@
 import { db, Prisma, type Workflow, type WorkflowDraft, type WorkflowPublished } from "@flowforge/db";
-import { isEligibleManualExecutionGraph } from "@flowforge/validation";
+import { isEligibleManualExecutionGraph, isHttpExecutionEnabled } from "@flowforge/validation";
 import { findForeignCredentialIds } from "@/lib/server/repositories/credentials";
 
 export type WorkflowInput = {
@@ -47,7 +47,7 @@ export async function findManualExecutionVersion(organizationId: string, workflo
     select: { activeVersion: { select: { id: true, workflowId: true, version: true, content: true } } },
   });
   const version = workflow?.activeVersion;
-  if (!version || version.workflowId !== workflowId || !isEligibleManualExecutionGraph(version.content)) return null;
+  if (!version || version.workflowId !== workflowId || !isEligibleManualExecutionGraph(version.content, { allowHttp: isHttpExecutionEnabled(process.env) })) return null;
   // Begin the retry window before the first submission can reach admission.
   return { id: version.id, number: version.version, retryUntil: Date.now() + (24 * 60 - 1) * 60_000 };
 }
