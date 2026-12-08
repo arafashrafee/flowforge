@@ -15,6 +15,7 @@ import type { UserRole } from "@flowforge/db";
 export type Permission =
   | "organization:read"
   | "organization:manage"
+  | "credential:manage"
   | "workflow:read"
   | "workflow:write"
   | "workflow:publish"
@@ -24,6 +25,7 @@ export type Permission =
 export const ADMIN_PERMISSIONS: readonly Permission[] = [
   "organization:read",
   "organization:manage",
+  "credential:manage",
   "workflow:read",
   "workflow:write",
   "workflow:publish",

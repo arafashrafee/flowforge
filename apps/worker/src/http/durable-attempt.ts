@@ -7,6 +7,7 @@ import { planWorkflowHttpAttempt, parseWorkflowCheckpoint, httpResponseMetadataS
 import type { HttpExecutionRequest } from "@flowforge/validation";
 import { HttpTargetPolicyError, HTTP_TARGET_POLICY_ERROR_CODES } from "./target-policy.js";
 import type { HttpResponseMetadata } from "./secure-request.js";
+import { resolveHttpCredential, type HttpCredentialHeader } from "../credentials/http-credential.js";
 
 const contextSchema = z.object({executionId:z.string().uuid(),organizationId:z.string().uuid(),
   claimToken:z.string().uuid(),checkpointRevision:z.number().int().min(0)}).strict();
@@ -15,7 +16,9 @@ const contextSchema = z.object({executionId:z.string().uuid(),organizationId:z.s
 const httpTransactionOptions = { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted };
 const safeTransportCodes = new Set<string>(HTTP_TARGET_POLICY_ERROR_CODES);
 type Context = z.infer<typeof contextSchema>;
-export type DurableHttpTransport = (request: HttpExecutionRequest, signal: AbortSignal) => Promise<HttpResponseMetadata>;
+/** `credential` is a redacting in-memory holder; never persist, log or serialize it. */
+export type DurableHttpTransport = (request: HttpExecutionRequest, signal: AbortSignal,
+  credential?: HttpCredentialHeader) => Promise<HttpResponseMetadata>;
 type Outcome = {status:"waiting"|"failed"|"stale"|"admission_uncertain"};
 const identity = Prisma.sql`EXISTS (SELECT 1 FROM "Workflow" w JOIN "WorkflowPublished" p ON p."workflowId" = w."id"
   WHERE w."id" = "WorkflowExecution"."workflowId" AND w."organizationId" = "WorkflowExecution"."organizationId"
@@ -57,6 +60,7 @@ export async function runDurableHttpAttempt(rawContext: unknown, transport: Dura
       status:"RUNNING",claimToken:ctx.claimToken,checkpointRevision:ctx.checkpointRevision},include:{workflow:true,publishedVersion:true}});
     if (!row) return {status:"stale"};
     let plan: ReturnType<typeof planWorkflowHttpAttempt>;
+    let credential: HttpCredentialHeader | undefined;
     try {
       if (row.workflow.organizationId !== row.organizationId || row.publishedVersion.workflowId !== row.workflowId)
         throw new WorkflowRunError("INVALID_GRAPH", "Execution snapshot identity is invalid.");
@@ -67,6 +71,10 @@ export async function runDurableHttpAttempt(rawContext: unknown, transport: Dura
       if (row.checkpoint && typeof row.checkpoint === "object" && !Array.isArray(row.checkpoint) && row.checkpoint.phase === "httpStarted") return {status:"stale"};
       plan = planWorkflowHttpAttempt(row.publishedVersion.content,row.input,row.checkpoint);
       if (plan.http) authorizeRequest?.(plan.http.config);
+      // Tenant binding: the organization comes from the fenced execution row,
+      // never from workflow JSON. Resolve before admission so a missing,
+      // foreign or tampered credential fails without any network attempt.
+      if (plan.http?.config.credentialId) credential = await resolveHttpCredential(row.organizationId, plan.http.config.credentialId);
     } catch (error) {
       if (!(error instanceof WorkflowRunError) && !(error instanceof HttpTargetPolicyError && safeTransportCodes.has(error.code))) return {status:"admission_uncertain"};
       const failed = await db.$executeRaw`UPDATE "WorkflowExecution" SET "status"='FAILED', "finishedAt"=${now}, "updatedAt"=${now},
@@ -109,7 +117,7 @@ export async function runDurableHttpAttempt(rawContext: unknown, transport: Dura
     }, httpTransactionOptions);
     if (admitted.length !== 1) return {status:"stale"};
     const marker = admitted[0]!;
-    return await performAdmitted({...ctx,workflowId:row.workflowId,publishedVersionId:row.publishedVersionId},marker.checkpoint,marker.checkpointRevision,intent,transport,signal);
+    return await performAdmitted({...ctx,workflowId:row.workflowId,publishedVersionId:row.publishedVersionId},marker.checkpoint,marker.checkpointRevision,intent,transport,signal,credential);
   } catch (error) {
     if (error instanceof HttpQuotaDenied) {
       try {
@@ -127,7 +135,8 @@ export async function runDurableHttpAttempt(rawContext: unknown, transport: Dura
 }
 
 async function performAdmitted(ctx: Context & {workflowId:string;publishedVersionId:string}, marker: HttpStartedCheckpoint, revision: number,
-  intent: {nodeId:string; nextNodeId:string|null; config:HttpExecutionRequest}, transport:DurableHttpTransport, signal?:AbortSignal):Promise<Outcome> {
+  intent: {nodeId:string; nextNodeId:string|null; config:HttpExecutionRequest}, transport:DurableHttpTransport, signal?:AbortSignal,
+  credential?:HttpCredentialHeader):Promise<Outcome> {
   const fence = Prisma.sql`"id"=${ctx.executionId} AND "organizationId"=${ctx.organizationId} AND "status"='RUNNING'
     AND "claimToken"=${ctx.claimToken} AND "checkpointRevision"=${revision} AND "leaseExpiresAt">${now}
     AND "workflowId"=${ctx.workflowId} AND "publishedVersionId"=${ctx.publishedVersionId}
@@ -163,7 +172,7 @@ async function performAdmitted(ctx: Context & {workflowId:string;publishedVersio
     // Handlers are installed before invoking a possibly synchronous-throwing stub.
     const raw = await Promise.race([Promise.resolve().then(()=>{
       if (controller.signal.aborted || performance.now() >= expiresAt) throw new Error("HTTP_ATTEMPT_INTERRUPTED");
-      return transport(intent.config,controller.signal);
+      return credential ? transport(intent.config,controller.signal,credential) : transport(intent.config,controller.signal);
     }),interrupted]);
     const metadata = httpResponseMetadataSchema.safeParse(raw);
     if (!metadata.success || controller.signal.aborted || performance.now() >= expiresAt) throw new Error("HTTP_ATTEMPT_FAILED");

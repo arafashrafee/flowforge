@@ -10,7 +10,8 @@
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "smoke": "tsx --env-file=../../.env scripts/smoke.ts"
+    "smoke": "tsx --env-file=../../.env scripts/smoke.ts",
+    "credentials:rewrap": "tsx --env-file=../../.env scripts/rewrap-credentials.ts"
   },
   "dependencies": {
     "@flowforge/db": "workspace:*",

@@ -39,6 +39,15 @@ describe("CI runtime database role", () => {
     expect(mocks.disconnect).toHaveBeenCalledTimes(2);
   });
 
+  it("grants Credential rotation columns only, never identity, tenant or type updates", async () => {
+    mocks.query.mockReset().mockResolvedValueOnce([]).mockResolvedValueOnce([{ tablename: "Credential" }]);
+    await ensureTestRuntimeRole();
+    const statements = mocks.execute.mock.calls.map(([sql]) => sql as string);
+    expect(statements).toContain('REVOKE ALL ON TABLE public."Credential" FROM "app"');
+    expect(statements).toContain('GRANT SELECT, INSERT, DELETE, UPDATE ("keyVersion", "wrappedKey", "ciphertext", "updatedAt", "rotatedAt") ON TABLE public."Credential" TO "app"');
+    expect(statements.some((sql) => /UPDATE, DELETE ON TABLE public\."Credential"/.test(sql))).toBe(false);
+  });
+
   it("reuses an existing restricted role without changing its password", async () => {
     mocks.query.mockReset().mockResolvedValueOnce([restrictedRole]).mockResolvedValueOnce([]);
     await ensureTestRuntimeRole();

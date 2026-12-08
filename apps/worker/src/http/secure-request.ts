@@ -6,6 +6,7 @@ import https from "node:https";
 import { createResponseHeaderBudget, MAX_HTTP_RESPONSE_HEADER_BYTES as HEADER_LIMIT } from "./response-header-budget.js";
 import { createHttpTargetPolicy, assertHttpResponseStatus, HttpTargetPolicyError,
   type HttpConnectionTarget } from "./target-policy.js";
+import type { HttpCredentialHeader } from "../credentials/http-credential.js";
 
 export interface HttpResponseMetadata {
   readonly statusCode: number;
@@ -17,6 +18,8 @@ type ErrorCode = ConstructorParameters<typeof HttpTargetPolicyError>[0];
 const failure = (code: ErrorCode) => new HttpTargetPolicyError(code);
 const BODY_LIMIT = 64 * 1024;
 const TOTAL_MS = 10_000;
+const BASE_HEADER_BYTES = 2048;
+const CREDENTIAL_HEADER_BYTES = 4200;
 
 /** Isolated capability: not imported by the graph runner or worker bootstrap.
  * Only trusted operator policy and an external cancellation signal are accepted.
@@ -24,7 +27,7 @@ const TOTAL_MS = 10_000;
  */
 export function createSecureHttpTransport(operatorPolicy: unknown = {}) {
   const policy = createHttpTargetPolicy(operatorPolicy);
-  return async (rawRequest: unknown, signal?: AbortSignal): Promise<HttpResponseMetadata> => {
+  return async (rawRequest: unknown, signal?: AbortSignal, credential?: HttpCredentialHeader): Promise<HttpResponseMetadata> => {
     const started = performance.now();
     const controller = new AbortController();
     const abort = () => controller.abort(failure("HTTP_ABORTED"));
@@ -38,7 +41,7 @@ export function createSecureHttpTransport(operatorPolicy: unknown = {}) {
     try {
       checkDeadline();
       return await policy.withConnectionTarget(rawRequest, (options) => new dns.Resolver(options),
-        (pin) => exchange(pin, controller.signal, started, checkDeadline), controller.signal);
+        (pin) => exchange(pin, controller.signal, started, checkDeadline, credential), controller.signal);
     } catch (error) {
       if (controller.signal.aborted) throw controller.signal.reason;
       if (error instanceof HttpTargetPolicyError) throw error;
@@ -51,7 +54,7 @@ export function createSecureHttpTransport(operatorPolicy: unknown = {}) {
 }
 
 function exchange(pin: HttpConnectionTarget, signal: AbortSignal, started: number,
-  checkDeadline: () => void): Promise<HttpResponseMetadata> {
+  checkDeadline: () => void, credential?: HttpCredentialHeader): Promise<HttpResponseMetadata> {
   return new Promise((resolve, reject) => {
     let done = false;
     let tcp: net.Socket | undefined;
@@ -106,8 +109,17 @@ function exchange(pin: HttpConnectionTarget, signal: AbortSignal, started: numbe
         handedOff = true;
         return socket!;
       } });
-      const headers = { Host: pin.authority, Accept: "application/json", "Accept-Encoding": "identity", "User-Agent": "FlowForge", Connection: "close" };
-      if (Buffer.byteLength(Object.entries(headers).map(([name, value]) => `${name}: ${value}\r\n`).join("")) > 2048) throw failure("HTTP_REQUEST_UNSUPPORTED");
+      const headers: Record<string, string> = { Host: pin.authority, Accept: "application/json", "Accept-Encoding": "identity", "User-Agent": "FlowForge", Connection: "close" };
+      if (Buffer.byteLength(Object.entries(headers).map(([name, value]) => `${name}: ${value}\r\n`).join("")) > BASE_HEADER_BYTES) throw failure("HTTP_REQUEST_UNSUPPORTED");
+      if (credential) {
+        // Injected only here, on the peer-verified socket. Fixed headers can
+        // never be overridden; no credential reaches errors or metadata.
+        const [name, value] = credential.header();
+        if (Object.keys(headers).some((fixed) => fixed.toLowerCase() === name.toLowerCase()) ||
+          !/^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}$/.test(name) || !/^[\x21-\x7e](?:[\x20-\x7e]*[\x21-\x7e])?$/.test(value) ||
+          Buffer.byteLength(`${name}: ${value}\r\n`) > CREDENTIAL_HEADER_BYTES) throw failure("HTTP_REQUEST_UNSUPPORTED");
+        headers[name] = value;
+      }
       const client = pin.protocol === "https:" ? https : http;
       request = client.request({ protocol: pin.protocol, hostname: pin.servername, port: pin.port, path: pin.path,
         method: "GET", headers, agent, maxHeaderSize: HEADER_LIMIT, insecureHTTPParser: false });

@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { once } from "node:events";
 import dns from "node:dns/promises";
 import { createSecureHttpTransport } from "../src/http/secure-request.js";
+import { HttpCredentialHeader } from "../src/credentials/http-credential.js";
 
 const url = "http://api.example.com/health";
 const request = { kind: "httpRequest", method: "GET", url, headers: [], body: "" };
@@ -417,5 +418,38 @@ describe.each([false, true])("aggregate wire header budget secure=%s", (secure) 
     if (extra) await rejected(f.run(), "HTTP_HEADERS_TOO_LARGE");
     else expect((await f.run()).bytesReceived).toBe(4);
     expect(f.client().destroyed).toBe(true);
+  });
+});
+
+describe("vault credential injection (Phase 6B)", () => {
+  const SECRET = "tok_fixture_4c1d9e";
+  const sendWith = (credential: HttpCredentialHeader) =>
+    createSecureHttpTransport({ allowedTargets: [url] })(request, undefined, credential);
+
+  it("writes the credential header only on the verified socket and returns metadata only", async () => {
+    const f = await fixture("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
+    const result = await sendWith(new HttpCredentialHeader("Authorization", `Bearer ${SECRET}`));
+    expect(f.requests[0]).toContain(`Authorization: Bearer ${SECRET}\r\n`);
+    expect(JSON.stringify(result)).not.toContain(SECRET);
+    expect(Object.keys(result).sort()).toEqual(["bytesReceived", "durationMs", "ok", "statusCode"]);
+  });
+
+  it.each([["Host", "evil.example"], ["accept-encoding", "gzip"], ["X-Key", "a\r\nX-Injected: 1"], ["Bad Name", "v"]])(
+    "refuses fixed-header overrides and injection (%s) before any request bytes",
+    async (name, value) => {
+      const f = await fixture("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+      const outcome = sendWith(new HttpCredentialHeader(name, value));
+      await rejected(outcome, "HTTP_REQUEST_UNSUPPORTED");
+      expect(f.requests).toEqual([]);
+    },
+  );
+
+  it("keeps transport failures free of credential material", async () => {
+    await fixture((socket) => socket.end("HTTP/1.1 302 Found\r\nLocation: https://x.example/\r\nContent-Length: 0\r\n\r\n"));
+    const error = await sendWith(new HttpCredentialHeader("X-API-Key", SECRET)).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(Error);
+    expect(JSON.stringify(error)).not.toContain(SECRET);
+    expect(String((error as Error).message)).not.toContain(SECRET);
+    expect(String((error as Error).stack)).not.toContain(SECRET);
   });
 });

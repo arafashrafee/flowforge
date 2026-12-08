@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/page-bits";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { getCurrentOrganizationContext, requireOrganizationMembership } from "@/lib/server/authorization";
 import { findManualExecutionVersion, findWorkflowForOrganization } from "@/lib/server/repositories/workflows";
+import { listCredentialOptions } from "@/lib/server/repositories/credentials";
 import type { WorkflowDraftContent } from "@/lib/workflows/draft-schema";
 import { WorkflowEditor } from "@/components/workflows/workflow-editor";
 import { ManualWorkflowRun } from "@/components/workflows/manual-workflow-run";
@@ -29,6 +30,10 @@ export default async function WorkflowEditPage({ params }: { params: Promise<{ i
   const runnableVersion = canExecute && workflow.activeVersionId
     ? await findManualExecutionVersion(context.organizationId, workflow.id)
     : null;
+
+  const canWrite = roleHasPermission(context.role, "workflow:write");
+  // Names and ids only, so editors can reference a credential without seeing it.
+  const credentialOptions = canWrite ? await listCredentialOptions(context.organizationId) : [];
 
   return (
     <div className="flex min-h-0 flex-col gap-4">
@@ -62,7 +67,8 @@ export default async function WorkflowEditPage({ params }: { params: Promise<{ i
         <CardContent className="overflow-hidden p-0">
           <WorkflowEditor
             canPublish={roleHasPermission(context.role, "workflow:publish")}
-            canWrite={roleHasPermission(context.role, "workflow:write")}
+            canWrite={canWrite}
+            credentialOptions={credentialOptions}
             workflowId={workflow.id}
             workflowName={workflow.name}
             initialDraft={workflow.draft?.content as WorkflowDraftContent ?? null}

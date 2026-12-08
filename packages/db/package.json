@@ -13,6 +13,11 @@
     "@prisma/client": "^5.21.1"
   },
   "devDependencies": {
-    "prisma": "^5.21.1"
+    "prisma": "^5.21.1",
+    "@types/node": "22.10.2"
+  },
+  "exports": {
+    ".": "./index.ts",
+    "./credential-envelope": "./credential-envelope.ts"
   }
 }

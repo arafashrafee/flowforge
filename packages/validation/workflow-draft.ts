@@ -33,6 +33,8 @@ export const httpRequestConfigSchema = z.object({
     }),
   ).max(50),
   body: z.string().max(8000),
+  /** Tenant-owned credential reference (Phase 6B). Only the id is stored; never a secret. */
+  credentialId: z.string().uuid().optional(),
 });
 
 export const conditionNodeOutputSchema = z.object({

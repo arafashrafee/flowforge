@@ -5,3 +5,4 @@ export * from './workflow-execution.js';
 export * from './workflow-execution-graph.js';
 export * from './workflow-draft.js';
 export * from './workflow-http.js';
+export * from './credentials.js';

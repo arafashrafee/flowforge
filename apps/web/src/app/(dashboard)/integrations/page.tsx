@@ -1,56 +1,41 @@
-import { Plug, Workflow } from "lucide-react";
-import { Card, CardContent, CardFooter } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { DemoBadge, PageHeader } from "@/components/page-bits";
-import { DEMO_INTEGRATIONS } from "@/lib/fixtures/demo";
+import { KeyRound } from "lucide-react";
+
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { PageHeader } from "@/components/page-bits";
+import { CredentialManager } from "@/components/integrations/credential-manager";
+import { requireOrganizationMembership } from "@/lib/server/authorization";
+import { roleHasPermission } from "@/lib/server/permissions";
+import { listCredentials } from "@/lib/server/repositories/credentials";
 
 export const metadata = { title: "Integrations" };
 
-export default function IntegrationsPage() {
+export default async function IntegrationsPage() {
+  const context = await requireOrganizationMembership();
+  const canManage = roleHasPermission(context.role, "credential:manage");
+  const credentials = canManage ? await listCredentials(context.organizationId) : [];
+
   return (
     <div>
       <PageHeader
         title="Integrations"
-        description="The connector surface FlowForge ships with. “Connected” reflects the demo fixtures only — credentials vault arrives in a later phase."
-        actions={<DemoBadge />}
+        description="Encrypted credentials that HTTP Request nodes reference by ID. Secrets are write-only: once saved they are never shown again."
       />
-
-      <div className="grid gap-4 sm:grid-cols-2">
-        {DEMO_INTEGRATIONS.map((int) => (
-          <Card key={int.id}>
-            <CardContent className="flex items-start gap-3 pt-4">
-              <span
-                className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted"
-                aria-hidden
-              >
-                {int.category === "Triggers" ? (
-                  <Workflow className="size-4 text-muted-foreground" />
-                ) : (
-                  <Plug className="size-4 text-muted-foreground" />
-                )}
-              </span>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="truncate text-sm font-medium">{int.name}</p>
-                  <Badge
-                    variant={int.status === "connected" ? "success" : "neutral"}
-                  >
-                    {int.status === "connected" ? "Connected" : "Available"}
-                  </Badge>
-                </div>
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  {int.category} · {int.description}
-                </p>
-              </div>
-            </CardContent>
-            <CardFooter>
-              <span className="text-[11px] text-muted-foreground">
-                Fixture entry — configuration UI arrives with credentials vault.
-              </span>
-            </CardFooter>
-          </Card>
-        ))}
-      </div>
+      {canManage ? (
+        <CredentialManager initialCredentials={credentials} />
+      ) : (
+        <Card>
+          <CardHeader>
+            <div className="flex items-center gap-2">
+              <KeyRound className="size-4 text-muted-foreground" aria-hidden />
+              <CardTitle>Credentials</CardTitle>
+            </div>
+            <CardDescription>Only workspace administrators can manage credentials.</CardDescription>
+          </CardHeader>
+          <CardContent className="text-xs text-muted-foreground">
+            Ask an administrator to add the API credential your workflow needs, then pick it in the HTTP Request node.
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }

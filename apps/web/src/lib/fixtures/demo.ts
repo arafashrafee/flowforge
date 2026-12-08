@@ -260,47 +260,6 @@ export const DEMO_ACTIVITY_BUCKETS: DemoActivityBucket[] = [
   { daysAgo: 29, success: 13, failed: 2 },
 ];
 
-export type DemoIntegrationStatus = "connected" | "available";
-
-export interface DemoIntegration {
-  id: string;
-  name: string;
-  category: string;
-  description: string;
-  status: DemoIntegrationStatus;
-}
-
-export const DEMO_INTEGRATIONS: DemoIntegration[] = [
-  {
-    id: "int_webhook",
-    name: "Webhook triggers",
-    category: "Triggers",
-    description: "Signed URLs that start workflows from external events.",
-    status: "connected",
-  },
-  {
-    id: "int_http",
-    name: "HTTP request",
-    category: "Actions",
-    description: "Call any API endpoint as a workflow step.",
-    status: "available",
-  },
-  {
-    id: "int_email",
-    name: "Email (Resend)",
-    category: "Actions",
-    description: "Transactional email with templates and attachments.",
-    status: "available",
-  },
-  {
-    id: "int_schedule",
-    name: "Schedule",
-    category: "Triggers",
-    description: "Cron-based triggers with timezone-aware rules.",
-    status: "available",
-  },
-];
-
 /** Static workspace identity shown in the shell (no tenancy yet). */
 export const DEMO_WORKSPACE = {
   name: "Alara Workspace",

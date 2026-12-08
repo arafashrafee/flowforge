@@ -54,6 +54,10 @@ export async function ensureTestRuntimeRole(): Promise<void> {
       } else if (tablename === "HttpAdmission") {
         await owner.$executeRawUnsafe(`REVOKE ALL ON TABLE public."HttpAdmission" FROM ${role}`);
         await owner.$executeRawUnsafe(`GRANT SELECT, INSERT, UPDATE ("releasedAt", "releaseReason") ON TABLE public."HttpAdmission" TO ${role}`);
+      } else if (tablename === "Credential") {
+        // Ciphertext rotation and key rewrap only; identity, tenant and type are immutable.
+        await owner.$executeRawUnsafe(`REVOKE ALL ON TABLE public."Credential" FROM ${role}`);
+        await owner.$executeRawUnsafe(`GRANT SELECT, INSERT, DELETE, UPDATE ("keyVersion", "wrappedKey", "ciphertext", "updatedAt", "rotatedAt") ON TABLE public."Credential" TO ${role}`);
       } else if (tablename === "ManualExecutionReceipt") {
         await owner.$executeRawUnsafe(`REVOKE ALL ON TABLE public."ManualExecutionReceipt" FROM ${role}`);
         await owner.$executeRawUnsafe(`GRANT SELECT, INSERT ON TABLE public."ManualExecutionReceipt" TO ${role}`);
