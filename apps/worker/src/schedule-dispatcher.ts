@@ -2,6 +2,7 @@ import { db, Prisma } from "@flowforge/db";
 import {
   findWorkflowTrigger,
   isEligibleExecutionGraph,
+  isHttpExecutionEnabled,
   nextScheduleSlot,
   parseWorkflowExecutionGraph,
 } from "@flowforge/validation";
@@ -54,7 +55,7 @@ export async function fireNextDueSchedule(): Promise<{ workflowId: string; outco
     if (
       !version || version.id !== due.publishedVersionId || !graph ||
       findWorkflowTrigger(graph).type !== "scheduleTrigger" ||
-      !isEligibleExecutionGraph(version.content, "scheduleTrigger")
+      !isEligibleExecutionGraph(version.content, "scheduleTrigger", { allowHttp: isHttpExecutionEnabled(process.env) })
     ) {
       await tx.workflowSchedule.delete({ where: { workflowId } });
       return { workflowId, outcome: "REMOVED_STALE" as const };

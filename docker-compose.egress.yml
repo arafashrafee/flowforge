@@ -1,0 +1,57 @@
+# Isolated egress executor for HTTP Request nodes (Phase 6C).
+#
+#   EGRESS_SHARED_SECRET=... HTTP_EXECUTION_ALLOWED_TARGETS='["https://api.example.com/health"]' \
+#     docker compose -f docker-compose.egress.yml up -d --build
+#
+# Topology:
+#   egress-out   normal bridge with an outbound route. Only the executor joins it.
+#   egress-link  internal network (no outbound route) where the worker reaches
+#                the executor. A containerised worker joins egress-link and the
+#                internal backend network only, so it has no internet route.
+# PostgreSQL, Redis and the web app are on none of these networks, so the
+# executor cannot reach them by service name; it also holds none of their secrets.
+# For the host-run development worker the executor is published on loopback.
+#
+# Docker bridges still let a container reach the host and the LAN. FlowForge's
+# transport refuses private, loopback, link-local and metadata addresses for
+# tenant requests; on Linux hosts also run ops/egress/host-firewall.sh so a
+# compromised executor cannot reach them either (Docker Desktop cannot enforce
+# this: its host alias 192.168.65.254 stays reachable).
+
+services:
+  egress:
+    build:
+      context: .
+      dockerfile: ops/egress/Dockerfile
+    image: flowforge-egress:local
+    environment:
+      EGRESS_SHARED_SECRET: ${EGRESS_SHARED_SECRET:?set EGRESS_SHARED_SECRET (32+ bytes)}
+      HTTP_EXECUTION_ALLOWED_TARGETS: ${HTTP_EXECUTION_ALLOWED_TARGETS:?set HTTP_EXECUTION_ALLOWED_TARGETS}
+      HTTP_EXECUTION_BLOCKED_CIDRS: ${HTTP_EXECUTION_BLOCKED_CIDRS:-}
+      HTTP_EXECUTION_BLOCKED_HOSTNAMES: ${HTTP_EXECUTION_BLOCKED_HOSTNAMES:-}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    networks:
+      - egress-link
+      - egress-out
+    ports:
+      - "127.0.0.1:${EGRESS_PORT:-8790}:8790"
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid,nodev
+    user: "node"
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    mem_limit: 256m
+    restart: unless-stopped
+
+networks:
+  egress-link:
+    internal: true
+  egress-out:
+    driver: bridge
+    # Fixed so ops/egress/host-firewall.sh can match it. Change both together.
+    ipam:
+      config:
+        - subnet: ${EGRESS_OUT_SUBNET:-172.31.250.0/24}

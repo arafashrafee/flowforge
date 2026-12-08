@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { db, Prisma } from "@flowforge/db";
-import { isEligibleManualExecutionGraph, z, type WorkflowExecutionInput } from "@flowforge/validation";
+import { isEligibleManualExecutionGraph, isHttpExecutionEnabled, z, type WorkflowExecutionInput } from "@flowforge/validation";
 import {
   EXECUTION_STATUSES,
   executionHistoryQuerySchema,
@@ -206,7 +206,7 @@ export async function createQueuedWorkflowExecution(request: ManualExecutionRequ
       where: { id: publishedVersionId, workflowId },
       select: { version: true, content: true },
     });
-    if (!version || !isEligibleManualExecutionGraph(version.content)) return { ok: false, reason: "ineligible" };
+    if (!version || !isEligibleManualExecutionGraph(version.content, { allowHttp: isHttpExecutionEnabled(process.env) })) return { ok: false, reason: "ineligible" };
 
     const actorRetry = await rateRetryAfter(tx, { actorId }, 5, now);
     const workspaceRetry = await rateRetryAfter(tx, { organizationId }, 20, now);

@@ -46,7 +46,8 @@ export async function recoverExpiredHttpAttempts(executionId: string): Promise<n
   }, httpTransactionOptions);
 }
 
-/** Internal capability. No processor/bootstrap supplies the real transport.
+/** Internal capability. In production the transport is the egress executor
+ * client (egress/client.ts); this process never opens tenant connections.
  * The callback is trusted server code, never tenant/queue data.
  * Only this invocation's confirmed admission commit may authorize its one call.
  */

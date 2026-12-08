@@ -123,13 +123,15 @@ type HttpCapability = {
   authorizeRequest: ReturnType<typeof createHttpTargetPolicy>["authorizeRequest"];
 };
 
-/** Production gate: no HTTP capability, environment switch or job option. */
+/** Default processor: no HTTP capability. HTTP nodes are rejected unless the
+ * bootstrap installs the guarded processor below (egress/bootstrap.ts). */
 export function processWorkflowExecutionJob(job: Job): Promise<ExecutionJobResult> {
   return processExecution(job);
 }
 
 /** Internal integration seam. Only trusted server code can supply capabilities.
- * This phase binds deterministic test stubs only; bootstrap never calls it.
+ * The worker bootstrap binds it to the isolated egress executor client when
+ * HTTP_EXECUTION_ENABLED=true (egress/bootstrap.ts); tests bind stubs.
  * Captures an independently parsed exact policy, never tenant/queue options.
  */
 export function createGuardedWorkflowExecutionProcessor(options: {

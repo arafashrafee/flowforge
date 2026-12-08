@@ -11,6 +11,7 @@ import { installGracefulShutdown } from "./shutdown.js";
 import { QUEUE_NAMES } from "./queues.js";
 import { startExecutionReconciler } from "./execution-reconciler.js";
 import { startScheduleDispatcher } from "./schedule-dispatcher.js";
+import { configureHttpExecution } from "./egress/bootstrap.js";
 
 /**
  * Worker bootstrap (Phase 0.3).
@@ -48,12 +49,16 @@ async function main(): Promise<void> {
     "worker booting",
   );
 
+  // Fails startup when enabled but the isolated executor is not usable.
+  const executionProcessor = await configureHttpExecution(process.env, logger);
+
   const redis: RedisClient = createRedisConnection(env.REDIS_URL);
 
   const worker = createWorker({
     connection: redis,
     logger,
     concurrency: env.WORKER_CONCURRENCY,
+    ...(executionProcessor ? { executionProcessor } : {}),
   });
 
   // Producers/events reuse the connection; BullMQ duplicates it internally

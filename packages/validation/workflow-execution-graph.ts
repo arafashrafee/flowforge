@@ -4,6 +4,24 @@ import {
   type WorkflowDraftContent,
   type WorkflowTriggerType,
 } from "./workflow-draft.js";
+import { httpExecutionRequestSchema } from "./workflow-http.js";
+
+/** Same cap the worker's graph runner enforces. */
+export const MAX_HTTP_NODES_PER_GRAPH = 5;
+
+/**
+ * Operator switch for HTTP Request nodes. Off unless exactly "true"; the worker
+ * additionally refuses to start with it on unless the isolated egress executor
+ * is configured and reachable. Pass the server environment explicitly.
+ */
+export function isHttpExecutionEnabled(env: Record<string, string | undefined>): boolean {
+  return env.HTTP_EXECUTION_ENABLED === "true";
+}
+
+export interface ExecutionEligibilityOptions {
+  /** Admit strict GET HTTP Request nodes and conditions on their outputs. */
+  allowHttp?: boolean;
+}
 
 type GraphEdge = WorkflowDraftContent["edges"][number];
 
@@ -89,18 +107,32 @@ export function findWorkflowTrigger(graph: WorkflowDraftContent): WorkflowDraftC
  * Admission permits only production-supported nodes, across all branches.
  * Pass a trigger type to also require that the graph starts with it.
  */
-export function isEligibleExecutionGraph(snapshot: unknown, trigger?: WorkflowTriggerType): boolean {
+export function isEligibleExecutionGraph(snapshot: unknown, trigger?: WorkflowTriggerType,
+  options: ExecutionEligibilityOptions = {}): boolean {
   const graph = parseWorkflowExecutionGraph(snapshot);
   if (graph === null) return false;
   if (trigger !== undefined && findWorkflowTrigger(graph).type !== trigger) return false;
+  const allowHttp = options.allowHttp === true;
+  // The draft schema strips unknown keys; check the original stored config so
+  // a published HTTP node with extra options (headers, body, method) is refused.
+  const rawNodes = snapshot && typeof snapshot === "object" && "nodes" in snapshot && Array.isArray(snapshot.nodes)
+    ? (snapshot.nodes as { id?: unknown; data?: { config?: unknown } }[])
+    : [];
+  const rawConfig = (id: string) => rawNodes.find((node) => node?.id === id)?.data?.config;
+  let httpNodes = 0;
   return graph.nodes.every((node) => {
     const config = node.data.config;
-    return isWorkflowTriggerType(config.kind) || config.kind === "delay" ||
-      (config.kind === "condition" && !config.nodeOutput);
+    if (isWorkflowTriggerType(config.kind) || config.kind === "delay") return true;
+    if (config.kind === "condition") return !config.nodeOutput || allowHttp;
+    if (config.kind === "httpRequest" && allowHttp) {
+      httpNodes += 1;
+      return httpNodes <= MAX_HTTP_NODES_PER_GRAPH && httpExecutionRequestSchema.safeParse(rawConfig(node.id)).success;
+    }
+    return false;
   });
 }
 
 /** Any trigger type may be started manually by an ADMIN, e.g. to test it. */
-export function isEligibleManualExecutionGraph(snapshot: unknown): boolean {
-  return isEligibleExecutionGraph(snapshot);
+export function isEligibleManualExecutionGraph(snapshot: unknown, options: ExecutionEligibilityOptions = {}): boolean {
+  return isEligibleExecutionGraph(snapshot, undefined, options);
 }

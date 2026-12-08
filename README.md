@@ -67,6 +67,15 @@ docker compose exec redis redis-cli get flowforge:worker:health
 Workflows start manually, from an authenticated webhook, or on a fixed
 schedule. See [webhook and schedule triggers](docs/phase-6a-webhook-schedule-triggers.md).
 
+## HTTP Request nodes
+
+Off by default. When an operator sets `HTTP_EXECUTION_ENABLED=true`, HTTP GET
+nodes run through a separate, network-isolated **egress executor**
+(`docker-compose.egress.yml`): the only FlowForge process with an internet
+route, holding no database, Redis or vault secrets. The worker hands it signed,
+admitted attempts and receives status metadata only. Targets must be on an
+exact-URL allowlist. See [egress executor](docs/phase-6c-egress-executor.md).
+
 ## Commands
 
 | Command | Purpose |

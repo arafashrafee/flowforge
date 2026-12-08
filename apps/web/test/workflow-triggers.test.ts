@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   isEligibleExecutionGraph,
   isEligibleManualExecutionGraph,
+  isHttpExecutionEnabled,
   nextScheduleSlot,
   scheduleTriggerConfigSchema,
   workflowDraftContentSchema,
@@ -94,6 +95,53 @@ describe("trigger graph rules", () => {
 
     const inbound = { schemaVersion: 1, nodes: [node("d", "delay"), node("t", "scheduleTrigger")], edges: [{ id: "e", source: "d", target: "t" }] };
     expect(validateWorkflowGraph(inbound.nodes as never, inbound.edges as never).map((issue) => issue.code)).toContain("trigger-has-input");
+  });
+});
+
+describe("HTTP Request node admission", () => {
+  const http = (id: string, config: Record<string, unknown> = {}) => {
+    const full = { kind: "httpRequest", method: "GET", url: "https://api.example.com/health", headers: [], body: "", ...config };
+    return { id, type: "httpRequest", position: { x: 0, y: 0 }, data: { kind: "httpRequest", label: "HTTP", description: "", config: full } };
+  };
+  const chain = (...nodes: { id: string }[]) => ({ schemaVersion: 1, nodes,
+    edges: nodes.slice(1).map((target, index) => ({ id: `e${index}`, source: nodes[index]!.id, target: target.id })) });
+
+  it("is off unless the operator flag is exactly true", () => {
+    expect(isHttpExecutionEnabled({})).toBe(false);
+    expect(isHttpExecutionEnabled({ HTTP_EXECUTION_ENABLED: "1" })).toBe(false);
+    expect(isHttpExecutionEnabled({ HTTP_EXECUTION_ENABLED: "TRUE" })).toBe(false);
+    expect(isHttpExecutionEnabled({ HTTP_EXECUTION_ENABLED: "true" })).toBe(true);
+  });
+
+  it("refuses HTTP nodes unless allowed, and admits strict GET nodes when allowed", () => {
+    const draft = chain(node("t", "webhookTrigger"), http("h"));
+    expect(isEligibleExecutionGraph(draft, "webhookTrigger")).toBe(false);
+    expect(isEligibleManualExecutionGraph(draft)).toBe(false);
+    expect(isEligibleExecutionGraph(draft, "webhookTrigger", { allowHttp: true })).toBe(true);
+    expect(isEligibleManualExecutionGraph(draft, { allowHttp: true })).toBe(true);
+    const withCredential = chain(node("t", "manualTrigger"), http("h", { credentialId: "0b6f1c1e-5d2a-4a8e-9c1f-3b7f3f0d2a11" }));
+    expect(isEligibleManualExecutionGraph(withCredential, { allowHttp: true })).toBe(true);
+  });
+
+  it("refuses non-GET, headers, bodies, unknown options and non-public URLs even when allowed", () => {
+    for (const config of [
+      { method: "POST" },
+      { headers: [{ key: "X-A", value: "b" }] },
+      { body: "x" },
+      { followRedirects: true },
+      { url: "http://127.0.0.1/admin" },
+      { url: "https://metadata.google.internal/" },
+      { url: "https://api.example.com/x?token=1" },
+    ]) {
+      expect(isEligibleManualExecutionGraph(chain(node("t", "manualTrigger"), http("h", config)), { allowHttp: true })).toBe(false);
+    }
+  });
+
+  it("caps HTTP nodes per graph", () => {
+    const five = chain(node("t", "manualTrigger"), ...[1, 2, 3, 4, 5].map((n) => http(`h${n}`)));
+    const six = chain(node("t", "manualTrigger"), ...[1, 2, 3, 4, 5, 6].map((n) => http(`h${n}`)));
+    expect(isEligibleManualExecutionGraph(five, { allowHttp: true })).toBe(true);
+    expect(isEligibleManualExecutionGraph(six, { allowHttp: true })).toBe(false);
   });
 });
 
