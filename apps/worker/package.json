@@ -16,7 +16,7 @@
   "dependencies": {
     "@flowforge/db": "workspace:*",
     "@flowforge/validation": "workspace:*",
-    "bullmq": "5.34.3",
+    "bullmq": "6.7.2",
     "ioredis": "5.4.1",
     "pino": "9.5.0",
     "tsx": "4.19.2"
