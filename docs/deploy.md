@@ -30,6 +30,58 @@ the `edge` network. The worker reaches the internet only through `egress`.
 - A DNS name pointing at the host, for example `flowforge.example.com`.
 - An SMTP account that can send from your chosen From address. Email
   verification and password reset depend on it.
+- 40 GB of disk. Container logs rotate at 5 x 10 MB per service
+  (`LOG_MAX_SIZE`, `LOG_MAX_FILES`).
+
+Container memory caps, all overridable in `.env.production`:
+
+| Service | Cap | Variable |
+|---------|-----|----------|
+| `web` | 1 GB | `WEB_MEM_LIMIT` |
+| `worker` | 1 GB | `WORKER_MEM_LIMIT` |
+| `db` | 1 GB | `POSTGRES_MEM_LIMIT` |
+| `redis` | 512 MB (dataset capped at 256 MB) | `REDIS_MEM_LIMIT`, `REDIS_MAXMEMORY` |
+| `maintenance`, `caddy`, `egress` | 256 MB each | — |
+
+The caps are ceilings, not reservations.
+
+## 0. Prepare the host
+
+Do this once on a fresh Ubuntu 24.04 or Debian 12 server, as a sudo user, not
+root.
+
+1. **SSH keys only.** Add your public key to `~/.ssh/authorized_keys`, confirm
+   you can log in with it, then set `PasswordAuthentication no` and
+   `PermitRootLogin no` in `/etc/ssh/sshd_config` and run
+   `sudo systemctl reload ssh`.
+2. **Firewall.** Allow only SSH and the Caddy ports:
+
+   ```bash
+   sudo ufw default deny incoming
+   sudo ufw allow OpenSSH
+   sudo ufw allow 80/tcp
+   sudo ufw allow 443/tcp
+   sudo ufw allow 443/udp
+   sudo ufw enable
+   ```
+
+   Docker-published ports bypass ufw. That is safe here only because `web`
+   publishes on loopback (`WEB_BIND=127.0.0.1`) and `db` and `redis` publish
+   nothing. Keep it that way.
+3. **Automatic security updates.** `sudo apt install unattended-upgrades`, then
+   `sudo dpkg-reconfigure -plow unattended-upgrades`.
+4. **Swap.** A 2 GB swap file keeps an image build from being OOM-killed on a
+   4 GB host:
+
+   ```bash
+   sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile
+   sudo mkswap /swapfile && sudo swapon /swapfile
+   echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+   ```
+
+5. **Docker.** Install Docker Engine and the Compose plugin from Docker's own
+   apt repository, then add your user to the `docker` group.
+6. **Clone** the repository, for example to `/opt/flowforge`.
 
 ## 1. Configure
 
@@ -184,6 +236,36 @@ docker compose -f docker-compose.prod.yml --env-file .env.production up -d
 
 The final `up` reruns `migrate`, which also re-applies the runtime grants.
 
+### Automated backups
+
+`ops/deploy/backup.sh` takes the same dump, checks it is a valid archive, keeps
+7 days locally in `./backups` (mode 600, gitignored) and, if
+`BACKUP_RCLONE_REMOTE` is set, copies it off the host with rclone. A backup that
+stays on the same disk does not survive losing the server, so set up the
+off-host copy.
+
+1. Install rclone (`sudo apt install rclone`) and create a bucket at a storage
+   provider with a free tier, for example Cloudflare R2 or Backblaze B2 (10 GB
+   free on each at the time of writing).
+2. Run `rclone config` and add two remotes: one for the bucket, and a `crypt`
+   remote on top of it (for example `flowforge-crypt`). The crypt remote
+   encrypts dumps before upload; dumps contain user emails and password
+   hashes. Store the crypt passwords in your password manager next to
+   `CREDENTIAL_ENCRYPTION_KEY`.
+3. Add a cron entry with `crontab -e`:
+
+   ```cron
+   15 3 * * * cd /opt/flowforge && BACKUP_RCLONE_REMOTE=flowforge-crypt:daily ops/deploy/backup.sh >> $HOME/flowforge-backup.log 2>&1
+   ```
+
+4. Run the script once by hand and confirm the dump appears in the bucket.
+5. Test a restore on a scratch machine with the steps above at least once
+   before you rely on it.
+
+The script exits non-zero on any failure, and never leaves a partial dump in
+place. Set a bucket lifecycle rule to expire old remote copies (for example
+after 30 days).
+
 ## 8. Retention
 
 The `maintenance` service runs a retention pass at start and then every
@@ -253,3 +335,9 @@ affected.
 - The runtime role cannot change the schema, and on several tables it can update
   only specific columns (see `ops/deploy/grants.sql`).
 - `FLOWFORGE_DEV_INVITE_LINKS` is fixed to `false` in the production compose file.
+- With the bundled Caddy, every response carries HSTS (this host only, one
+  year), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, a strict
+  `Referrer-Policy`, a `Permissions-Policy` and `Cross-Origin-Opener-Policy`
+  (see `ops/deploy/Caddyfile`). With your own proxy (option B), set them there.
+- `.env.production` and every other `.env.*` file except `.env.example` are
+  gitignored. Never force-add one.

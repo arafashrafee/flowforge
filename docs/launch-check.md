@@ -26,6 +26,9 @@ rather than switched off.
 
 **New user journey** (`ops/launch-check/launch-e2e.mjs`):
 
+0. Check the security headers Caddy adds (HSTS, `X-Frame-Options`,
+   `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, COOP) and
+   that `Server` and `X-Powered-By` are stripped.
 1. Sign up, open the verification link from the email (Mailpit), and land on
    the dashboard with no "confirm your email" banner.
 2. Build a workflow in the editor, save it, publish version 1.
