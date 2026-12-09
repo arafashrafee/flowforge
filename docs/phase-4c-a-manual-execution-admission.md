@@ -49,8 +49,11 @@ flood protection is separate from these admission limits.
    instance rejects missing and mismatched preconditions before removing the gate.
    This precondition change requires no additional migration.
    Reverse proxies must continue enforcing their existing host and TLS policy.
-5. Run packages/db/prisma/maintenance/prune-manual-execution-receipts.sql in
-   bounded batches under the maintenance identity. Monitor expired backlog.
+5. Expired receipts are pruned in bounded batches by the maintenance service
+   as `flowforge_maint` (docs/deploy.md, "Retention"). Monitor its
+   `retention backlog remains` warnings. The standalone
+   packages/db/prisma/maintenance/prune-manual-execution-receipts.sql remains
+   for manual runs.
 
 Rollback means gate the POST or set MANUAL_EXECUTION_ADMISSION_DISABLED=true on
 all hardened web instances before reverting code, then keep the ingress gate

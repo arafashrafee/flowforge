@@ -12,13 +12,14 @@ is defined in `docker-compose.prod.yml` and the images in `ops/deploy/Dockerfile
 | `migrate` | target `migrate` | One-shot job: `prisma migrate deploy`, then `ops/deploy/grants.sql`. Runs on every `up`. |
 | `web`     | target `web` | Next.js app on port 3000. |
 | `worker`  | target `worker` | Workflow executor. No port, no outbound internet route. |
+| `maintenance` | target `worker` | Retention: prunes expired manual-run receipts and settled HTTP admission charges as `flowforge_maint`. |
 | `caddy`   | caddy:2.8 | Optional (profile `tls`). TLS termination with automatic certificates. |
 | `egress`  | `ops/egress/Dockerfile` | Optional (profile `http`). Isolated executor for HTTP Request nodes. |
 
 `web` and `worker` start only after `migrate` exits 0, so a release never runs
 against an unmigrated schema.
 
-Networks: `db`, `redis`, `migrate`, `web` and `worker` share an internal network
+Networks: `db`, `redis`, `migrate`, `web`, `worker` and `maintenance` share an internal network
 with no outbound route. Only `web` (for SMTP and inbound traffic) and `caddy` join
 the `edge` network. The worker reaches the internet only through `egress`.
 
@@ -43,7 +44,8 @@ Fill in every value. Generate each secret separately:
 openssl rand -base64 32   # AUTH_SECRET
 openssl rand -hex 32      # CREDENTIAL_ENCRYPTION_KEY
 openssl rand -hex 24      # POSTGRES_PASSWORD, FLOWFORGE_OWNER_PASSWORD,
-                          # FLOWFORGE_APP_PASSWORD, REDIS_PASSWORD (one each)
+                          # FLOWFORGE_APP_PASSWORD, FLOWFORGE_MAINT_PASSWORD,
+                          # REDIS_PASSWORD (one each)
 ```
 
 Keep a copy of `CREDENTIAL_ENCRYPTION_KEY` outside the host, in your password
@@ -89,7 +91,7 @@ docker compose -f docker-compose.prod.yml --env-file .env.production \
 Leave out `--profile tls` for option B. On the first start:
 
 1. `db` initialises its volume and runs `ops/deploy/postgres-init.sh`, which
-   creates both roles and the `flowforge` database.
+   creates the three roles and the `flowforge` database.
 2. `migrate` applies all migrations and the runtime grants, then exits.
 3. `web` and `worker` start; `caddy` requests a certificate.
 
@@ -182,7 +184,54 @@ docker compose -f docker-compose.prod.yml --env-file .env.production up -d
 
 The final `up` reruns `migrate`, which also re-applies the runtime grants.
 
-## 8. Operations
+## 8. Retention
+
+The `maintenance` service runs a retention pass at start and then every
+`RETENTION_INTERVAL_SECONDS` (default 3600). Each pass deletes, in batches of
+500 and at most 20 batches per table:
+
+- **Manual-run receipts** whose 24-hour idempotency window has ended
+  (`expiresAt` in the past). The executions they point to are kept.
+- **HTTP admission charges** that are released, older than
+  `HTTP_ADMISSION_RETENTION_DAYS` (default 30), and belong to a COMPLETED or
+  FAILED execution. Charges younger than 2 hours are never deleted, whatever
+  the setting, because the longest quota window is 1 hour. Unreleased charges
+  and charges of queued or running executions are always kept.
+
+Each pass logs `retention pass finished` with the counts. `retention backlog
+remains` means a cap was hit; the next pass continues.
+
+It connects as `flowforge_maint`, which can read and delete rows in those two
+tables and read the id, organization and status of executions. The web app and
+worker cannot delete either ledger.
+
+Run a single pass by hand:
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env.production \
+  run --rm maintenance node --import tsx src/maintenance/main.ts --once
+```
+
+**Upgrading an install created before retention.** `postgres-init.sh` ran
+before the role existed, so create it once as the `postgres` user, then
+re-run migrations to apply its grants:
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env.production exec -T db \
+  psql -U postgres -d flowforge -v ON_ERROR_STOP=1 -v pw="$FLOWFORGE_MAINT_PASSWORD" <<'SQL'
+CREATE ROLE flowforge_maint LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS PASSWORD :'pw';
+GRANT CONNECT ON DATABASE flowforge TO flowforge_maint;
+SQL
+docker compose -f docker-compose.prod.yml --env-file .env.production up -d
+```
+
+Export `FLOWFORGE_MAINT_PASSWORD` in your shell first, with the same value as in
+`.env.production`. Until the role exists, `migrate` skips the maintenance
+grants without failing, and the `maintenance` service cannot connect (its
+logs show `retention pass failed` and it turns unhealthy). Nothing else is
+affected.
+
+## 9. Operations
 
 - **Scale workers:** `docker compose ... up -d --scale worker=3`. Workers claim
   executions with a lease, so replicas do not run the same execution twice.
@@ -192,9 +241,6 @@ The final `up` reruns `migrate`, which also re-applies the runtime grants.
   `docs/phase-6c-egress-executor.md`.
 - **Webhook kill switch:** `WEBHOOK_TRIGGERS_DISABLED=true` makes every inbound
   webhook return 503 until you set it back.
-- **Receipt pruning:** run
-  `packages/db/prisma/maintenance/prune-manual-execution-receipts.sql` as
-  `flowforge_owner` periodically, for example weekly.
 - **Logs:** all services log to stdout. The worker logs JSON lines.
 
 ## Security notes

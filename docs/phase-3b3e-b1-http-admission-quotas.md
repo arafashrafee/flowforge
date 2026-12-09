@@ -24,8 +24,10 @@ unique, so an already admitted node cannot be recharged or resent even after
 checkpoint advancement. A composite execution/organization FK enforces tenant
 binding. Charges use PostgreSQL time and remain after release and terminalization;
 execution deletion is restricted while charges exist. Runtime cannot edit charge
-identity/time or delete charges. Retention/pruning is deliberately deferred: do not
-remove charges or their executions as routine cleanup without a separate design.
+identity/time or delete charges. Retention is handled by the separate maintenance
+service as `flowforge_maint` (docs/deploy.md, "Retention"): it deletes only released
+charges older than the configured retention (never under 2 hours) whose execution
+is COMPLETED or FAILED. Executions are never deleted by it.
 
 Admission takes transaction-scoped advisory locks `(746031,0)` then
 `(746032,hashtext(organizationId))`. Hash collisions conservatively serialize extra

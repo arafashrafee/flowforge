@@ -23,9 +23,25 @@ describe("production runtime-role grants", () => {
     expect(grants).toContain(`"${model}"`);
   });
 
-  it("grants only to flowforge_app and never ALL or ownership", () => {
+  it("grants only to the runtime and maintenance roles, never ALL or ownership", () => {
     const grantees = [...grants.matchAll(/\bTO (\w+)/g)].map((match) => match[1]);
-    expect(new Set(grantees)).toEqual(new Set(["flowforge_app"]));
+    expect(new Set(grantees)).toEqual(new Set(["flowforge_app", "flowforge_maint"]));
     expect(grants).not.toMatch(/GRANT ALL|ALTER .* OWNER|SUPERUSER/i);
+  });
+
+  it("gives the runtime role no DELETE on the retention ledgers", () => {
+    const runtimeGrants = grants.split("\n").join(" ").split(";").filter((statement) => /TO flowforge_app\b/.test(statement));
+    for (const statement of runtimeGrants) {
+      if (/"HttpAdmission"|"ManualExecutionReceipt"/.test(statement)) expect(statement).not.toMatch(/DELETE/);
+    }
+  });
+
+  it("limits the maintenance role to the two ledgers and execution status", () => {
+    const maintGrants = grants.split("\n").join(" ").split(";").filter((statement) => /TO flowforge_maint\b/.test(statement));
+    expect(maintGrants.map((statement) => statement.replace(/\s+/g, " ").trim().replace(/^.*?GRANT/, "GRANT"))).toEqual([
+      "GRANT USAGE ON SCHEMA public TO flowforge_maint",
+      'GRANT SELECT, DELETE ON "ManualExecutionReceipt", "HttpAdmission" TO flowforge_maint',
+      'GRANT SELECT ("id", "organizationId", "status") ON "WorkflowExecution" TO flowforge_maint',
+    ]);
   });
 });
