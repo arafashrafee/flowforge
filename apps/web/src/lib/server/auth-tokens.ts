@@ -56,9 +56,13 @@ export async function issueAuthToken(input: { userId: string; email: string; pur
   return { token, expiresAt };
 }
 
-/** Mark every unused token of one purpose used (database clock). */
+/**
+ * Mark every unused token of one purpose used (database clock). `now()` is the
+ * transaction's start time, so a token committed by another transaction after
+ * this one began has a later createdAt; GREATEST keeps usedAt >= createdAt.
+ */
 export async function voidAuthTokens(tx: Tx, userId: string, purpose: AuthTokenPurpose): Promise<void> {
-  await tx.$executeRaw`UPDATE "AuthToken" SET "usedAt" = now()
+  await tx.$executeRaw`UPDATE "AuthToken" SET "usedAt" = GREATEST(now(), "createdAt")
     WHERE "userId" = ${userId} AND "purpose" = ${purpose}::"AuthTokenPurpose" AND "usedAt" IS NULL`;
 }
 
@@ -72,7 +76,7 @@ export type ConsumedAuthToken = { userId: string; email: string };
 export async function consumeAuthToken(tx: Tx, raw: unknown, purpose: AuthTokenPurpose): Promise<ConsumedAuthToken | null> {
   if (!isWellFormedAuthToken(raw, purpose)) return null;
   const rows = await tx.$queryRaw<{ userId: string; email: string }[]>`
-    UPDATE "AuthToken" t SET "usedAt" = now()
+    UPDATE "AuthToken" t SET "usedAt" = GREATEST(now(), t."createdAt")
     FROM "User" u
     WHERE t."tokenHash" = ${authTokenDigest(raw)}
       AND t."purpose" = ${purpose}::"AuthTokenPurpose"
