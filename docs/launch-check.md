@@ -1,7 +1,8 @@
 # Launch check
 
-A repeatable end-to-end check of the production deployment, run before a
-release. It uses `docker-compose.prod.yml` exactly as `docs/deploy.md`
+A repeatable end-to-end check of the production deployment. CI runs it on
+every pull request and push to `master` (job `launch-check`, after `images`);
+run it locally before a release too. It uses `docker-compose.prod.yml` exactly as `docs/deploy.md`
 describes it (profile `tls`, Caddy in front), drives a real browser through
 the main user journey, and rehearses the failures an operator is most likely to
 meet.
@@ -10,7 +11,7 @@ meet.
 ops/launch-check/run.sh
 ```
 
-It needs Docker with Compose v2.24 or later and `openssl`, and takes about 5
+It needs Docker with Compose v2.24 or later and `openssl`, and takes about 6
 minutes after the images are cached. It creates a throwaway Compose project
 (`ff-launch-check-<random>`) with fresh random secrets, binds only ephemeral
 loopback ports, and removes its containers, volumes and browser image when it
@@ -43,7 +44,12 @@ again and seeing the completed count rise:
 2. **Redis outage:** a signed-in user queues a run while Redis is stopped. The
    run is accepted and waits as `QUEUED` in PostgreSQL; once Redis returns, the
    worker's reconciler dispatches it and it completes.
-3. **Backup and restore:** `pg_dump` as in `docs/deploy.md` section 7, `down -v`
+3. **Worker crash:** a workflow of Manual Trigger then a 20-second Delay is
+   published and run. The worker is killed with SIGKILL while the run waits in
+   the delay, the delay ends with no worker running, and a freshly started
+   worker must finish the run. (The edge and delay length are set through the
+   same draft API the editor uses.)
+4. **Backup and restore:** `pg_dump` as in `docs/deploy.md` section 7, `down -v`
    (every volume deleted), restore into a fresh database, `up`. Row counts must
    match and the user must be able to sign in and run the workflow.
 
@@ -88,7 +94,6 @@ report found:
 - Repeated sign-ups from one address hit the sign-up rate limit ("Too many
   signups from this network. Please try again later."). This is intended; the
   check clears the rate-limit keys between its own runs.
-- A worker crash in the middle of a run is not staged here, because a
-  trigger-only workflow finishes in milliseconds. Lease expiry and recovery are
-  covered by the integration tests (`durable-http-attempt`, the execution
-  reconciler).
+- The worker-crash drill kills the worker during a delay, when the run's
+  state is already in PostgreSQL. A crash in the middle of an HTTP request is
+  covered by the lease-expiry integration tests (`durable-http-attempt`).

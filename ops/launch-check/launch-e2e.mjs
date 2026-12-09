@@ -6,6 +6,8 @@
 // Returning mode (E2E_MODE=returning): that user signs in, runs the workflow
 // again and sees the completed count go up. E2E_PAUSE=1 stops before queueing
 // the run until /out/go exists, so an outage can be staged meanwhile.
+// Crash mode (E2E_MODE=crash): builds Manual Trigger -> Delay (20 s), publishes
+// and queues it, writes /out/crash.json and exits; run.sh kills the worker.
 //
 // Runs inside the browser image on the stack's edge network. localhost:8443
 // is forwarded to caddy:443, so the browser sees the same origin and
@@ -41,7 +43,8 @@ page.on("pageerror", (e) => consoleErrors.push(`pageerror at ${page.url()} (step
 
 let workflowId;
 const returning = process.env.E2E_MODE === "returning";
-const creds = returning ? JSON.parse(readFileSync("/out/creds.json", "utf8")) : null;
+const crash = process.env.E2E_MODE === "crash";
+const creds = returning || crash ? JSON.parse(readFileSync("/out/creds.json", "utf8")) : null;
 const email = creds?.email ?? `launch-${Date.now()}@example.test`;
 const password = creds?.password ?? `Launch-${randomBytes(12).toString("base64url")}-Pw9!`;
 let stepNo = 0;
@@ -75,8 +78,62 @@ async function latestMailLink(to) {
   throw new Error(`no mail for ${to}`);
 }
 
+async function signIn() {
+  await page.goto(`${ORIGIN}/workflows`);
+  await page.waitForURL(/\/login/);
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password").fill(password);
+  await page.getByRole("button", { name: /sign in|log in/i }).click();
+  await page.waitForURL((url) => url.pathname === "/workflows", { timeout: 20_000 });
+}
+
 try {
- if (returning) {
+ if (crash) {
+  // Crash drill, browser part: build Manual Trigger -> Delay (20 s), publish,
+  // queue a run and stop. run.sh then kills the worker during the delay.
+  await step("crash-sign-in", signIn);
+  let crashId;
+  await step("crash-build", async () => {
+    await page.goto(`${ORIGIN}/workflows/new`);
+    await page.getByLabel("Workflow name").fill("Crash drill workflow");
+    await page.getByRole("button", { name: /Manual Trigger/ }).click();
+    await page.getByRole("button", { name: /Delay/ }).click();
+    const saved = page.waitForResponse((r) => r.url().endsWith("/api/workflows") && r.request().method() === "POST");
+    await page.getByRole("button", { name: "Save draft" }).click();
+    crashId = (await (await saved).json()).workflow.id;
+    await page.waitForURL(new RegExp(`/workflows/${crashId}/edit`), { timeout: 15_000 });
+    // Connect the nodes and set the delay through the editor's own draft API.
+    const status = await page.evaluate(async (id) => {
+      const current = await (await fetch(`/api/workflows/${id}`)).json();
+      const draft = current.draft;
+      const trigger = draft.nodes.find((n) => n.data.config.kind === "manualTrigger");
+      const delay = draft.nodes.find((n) => n.data.config.kind === "delay");
+      delay.data.config = { ...delay.data.config, amount: 20, unit: "seconds" };
+      draft.edges = [{ id: "crash-edge", source: trigger.id, target: delay.id }];
+      const response = await fetch(`/api/workflows/${id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ revision: current.revision, draft }),
+      });
+      return response.status;
+    }, crashId);
+    assert.equal(status, 200, "draft update with edge");
+  });
+  await step("crash-publish", async () => {
+    await page.goto(`${ORIGIN}/workflows/${crashId}/edit`);
+    await page.getByRole("button", { name: "Publish workflow" }).click();
+    await page.getByLabel(/Version 1 is active/).waitFor({ timeout: 15_000 });
+  });
+  await step("crash-run", async () => {
+    await page.reload();
+    await page.getByRole("button", { name: "Run workflow" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: "Run workflow" }).click();
+    await dialog.getByText("Workflow queued.").waitFor({ timeout: 15_000 });
+    const { writeFileSync } = await import("node:fs");
+    writeFileSync("/out/crash.json", JSON.stringify({ workflowId: crashId }));
+  });
+ } else if (returning) {
   await step("returning-sign-in", async () => {
     await page.goto(`${ORIGIN}/workflows`);
     await page.waitForURL(/\/login/);
@@ -207,7 +264,7 @@ try {
 
  }
   assert.equal(consoleErrors.length, 0, `console errors:\n${consoleErrors.join("\n")}`);
-  if (!returning) {
+  if (!returning && !crash) {
     await page.goto(`${ORIGIN}/`);
     const completed = Number(await page.locator("dt", { hasText: "Completed" }).locator("xpath=following-sibling::dd").innerText());
     const { writeFileSync } = await import("node:fs");

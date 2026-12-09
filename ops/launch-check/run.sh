@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Launch check: runs docker-compose.prod.yml (profile tls, Caddy with its local
 # CA for "localhost") in a throwaway project, drives a real browser through the
-# main user journey, then rehearses a full restart, a Redis outage and a
-# backup/wipe/restore, and removes everything it created. See docs/launch-check.md.
+# main user journey, then rehearses a full restart, a Redis outage, a worker
+# crash mid-run and a backup/wipe/restore, and removes everything it created. See docs/launch-check.md.
 set -euo pipefail
 umask 077
 
@@ -131,7 +131,25 @@ echo "Queued in PostgreSQL while Redis was down: $queued"
 dc start redis
 wait "$runner"
 
-log 'Drill 3: backup, wipe every volume, restore (docs/deploy.md section 7)'
+log 'Drill 3: worker killed (SIGKILL) while a run waits in a delay'
+E2E_MODE=crash e2e
+crash_wf="$(sed -E 's/.*"workflowId":"([^"]+)".*/\1/' "$out/crash.json")"
+crash_status() {
+  psql_q "SELECT status FROM \"WorkflowExecution\" WHERE \"workflowId\" = '$crash_wf' ORDER BY \"createdAt\" DESC LIMIT 1"
+}
+dc kill -s SIGKILL worker
+echo "Worker killed; run is $(crash_status)"
+sleep 25 # the 20 s delay ends while no worker is running
+status="$(crash_status)"
+echo "After the delay with no worker: $status"
+[[ "$status" != COMPLETED ]] || { echo 'Run completed without a worker?' >&2; exit 1; }
+dc start worker
+for _ in $(seq 1 30); do [[ "$(crash_status)" == COMPLETED ]] && break; sleep 2; done
+status="$(crash_status)"
+echo "After a fresh worker started: $status"
+[[ "$status" == COMPLETED ]] || { echo 'The restarted worker did not finish the run.' >&2; exit 1; }
+
+log 'Drill 4: backup, wipe every volume, restore (docs/deploy.md section 7)'
 counts='SELECT (SELECT count(*) FROM "User")||'"'"'/'"'"'||(SELECT count(*) FROM "Workflow")||'"'"'/'"'"'||(SELECT count(*) FROM "WorkflowExecution")'
 before="$(psql_q "$counts")"
 dc exec -T db pg_dump -U postgres -d flowforge -Fc > "$work/backup.dump"

@@ -26,8 +26,9 @@ export type ExecutionHistoryItem = {
   failureSummary: string | null;
 };
 
+/** UTC time to the second, e.g. "2026-12-09 05:43:51 UTC". <time dateTime> keeps full precision. */
 export function executionTimestamp(value: string | null): string {
-  return value === null ? "—" : new Date(value).toISOString().replace("T", " ").replace(".000Z", " UTC").replace("Z", " UTC");
+  return value === null ? "—" : `${new Date(value).toISOString().slice(0, 19).replace("T", " ")} UTC`;
 }
 
 export function executionDuration(value: number | null): string {

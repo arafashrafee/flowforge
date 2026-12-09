@@ -57,7 +57,7 @@ describe("Dashboard overview states", () => {
   it("lists the workspace's own recent workflows with their publish state", async () => {
     mocks.read.mockResolvedValue({ ...overview, workflowCount: 2 });
     mocks.workflows.mockResolvedValue([
-      { id: "wf-1", name: "Invoice sync", updatedAt: new Date("2026-12-01T10:00:00Z"), activeVersionId: "v-1" },
+      { id: "wf-1", name: "Invoice sync", updatedAt: new Date("2026-12-01T10:00:00.439Z"), activeVersionId: "v-1" },
       { id: "wf-2", name: "Draft idea", updatedAt: new Date("2026-12-02T10:00:00Z"), activeVersionId: null },
     ]);
     render(await OverviewPage());
