@@ -67,7 +67,8 @@ async function main(): Promise<void> {
   const queueEvents = new QueueEvents(QUEUE_NAMES.jobs, { connection: redis as unknown as Redis });
   await queueEvents.waitUntilReady();
 
-  const health = startHealthReporter(redis, logger, { workerId, pid: process.pid });
+  const healthFile = process.env.WORKER_HEALTH_FILE?.trim() || undefined;
+  const health = startHealthReporter(redis, logger, { workerId, pid: process.pid }, { healthFile });
   const reconciler = startExecutionReconciler(queue, logger);
   const scheduler = startScheduleDispatcher(logger);
 

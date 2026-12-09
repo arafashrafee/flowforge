@@ -70,3 +70,22 @@ jobs:
       - run: pnpm test
       - run: pnpm build
       - run: pnpm --filter web exec node --test test/production-auth-rate-limit.mjs
+
+  images:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate production compose file
+        run: |
+          {
+            echo "AUTH_URL=https://flowforge.example.com"
+            for name in AUTH_SECRET CREDENTIAL_ENCRYPTION_KEY POSTGRES_PASSWORD FLOWFORGE_OWNER_PASSWORD \
+              FLOWFORGE_APP_PASSWORD REDIS_PASSWORD SMTP_PASSWORD; do echo "$name=ci-placeholder"; done
+            echo "SMTP_HOST=smtp.example.com"
+            echo "SMTP_USER=ci"
+            echo "SMTP_FROM=ci@example.com"
+          } > "$RUNNER_TEMP/ci.env"
+          docker compose -f docker-compose.prod.yml --env-file "$RUNNER_TEMP/ci.env" --profile tls --profile http config --quiet
+      - run: docker build -f ops/deploy/Dockerfile --target migrate -t flowforge-migrate:ci .
+      - run: docker build -f ops/deploy/Dockerfile --target web -t flowforge-web:ci .
+      - run: docker build -f ops/deploy/Dockerfile --target worker -t flowforge-worker:ci .

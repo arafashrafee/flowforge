@@ -15,6 +15,8 @@ import { isAllowedRequestHost } from "@/lib/server/app-origin";
  * layout's `requireUser()` stays the authority for live state (deleted users
  * drop their session immediately, renamed orgs show up instantly).
  *
+ *  - GET/HEAD /api/health and /api/ready        → pass through on any Host
+ *    (container and load-balancer probes address the container directly)
  *  - Production Host other than AUTH_URL's       → 421, nothing else runs
  *  - Invalid/absent session + protected page → 302 to /login?from=<path>
  *  - Valid session + /login or /signup       → 302 to /
@@ -32,6 +34,8 @@ const PUBLIC_PATHS = new Set(["/login", "/signup", "/forgot-password"]);
 /** Reachable signed in or out: emailed links must work in any browser state. */
 const OPEN_PATHS = new Set(["/reset-password", "/verify-email"]);
 const AUTH_API_PREFIX = "/api/auth";
+/** Unauthenticated probes. They return only up/down state, never data. */
+const PROBE_PATHS = new Set(["/api/health", "/api/ready"]);
 
 /** Finds a present session cookie (name + value) without validating it. */
 function readSessionCookie(
@@ -71,6 +75,13 @@ async function hasValidSessionJwt(request: NextRequest): Promise<boolean> {
 }
 
 export async function proxy(request: NextRequest) {
+  if (
+    PROBE_PATHS.has(request.nextUrl.pathname) &&
+    (request.method === "GET" || request.method === "HEAD")
+  ) {
+    return NextResponse.next();
+  }
+
   // Host-header pinning: never render, redirect or build links for a host
   // other than the canonical one.
   if (!isAllowedRequestHost(request.headers.get("host"))) {

@@ -90,6 +90,12 @@ function getRedisClient(): Promise<Redis> {
   return redisPromise;
 }
 
+/** Readiness probe: resolves when the rate-limit Redis answers PING. */
+export async function pingRateLimitRedis(): Promise<void> {
+  const redis = await getRedisClient();
+  await redis.ping();
+}
+
 /** Count one hit against a scoped bucket. */
 export async function consumeRateLimit(
   scope: RateScope,

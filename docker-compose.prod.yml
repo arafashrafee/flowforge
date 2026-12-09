@@ -1,0 +1,238 @@
+# FlowForge production stack. See docs/deploy.md before the first start.
+#
+#   cp ops/deploy/env.example .env.production   # then fill in every value
+#   docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+#
+# Services
+#   db       PostgreSQL 16. First boot runs ops/deploy/postgres-init.sh, which
+#            creates the schema owner (flowforge_owner) and runtime role
+#            (flowforge_app). Neither is a superuser.
+#   redis    BullMQ queue and auth rate limits. Password-protected, AOF on,
+#            never evicts keys (BullMQ requires noeviction).
+#   migrate  One-shot: `prisma migrate deploy` plus ops/deploy/grants.sql as
+#            the owner. web and worker start only after it exits 0.
+#   web      Next.js on port 3000, published on WEB_BIND (loopback by
+#            default). Put a TLS reverse proxy in front; see docs/deploy.md.
+#   worker   Workflow executor. No published port and no outbound route.
+#   egress   Optional isolated executor for HTTP Request nodes
+#            (profile "http"; see docs/phase-6c-egress-executor.md).
+#   caddy    Optional TLS reverse proxy with automatic certificates
+#            (profile "tls"). It sets X-FlowForge-Client-IP from the real
+#            peer address and has a fixed IP, so TRUSTED_PROXY_IPS can name it.
+#
+# Networks
+#   backend      internal (no outbound route): db, redis, migrate, web, worker
+#   edge         normal bridge: web and caddy, for inbound traffic and outbound SMTP
+#   egress-link  internal: worker <-> egress
+#   egress-out   normal bridge: egress only
+
+x-hardening: &hardening
+  init: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  restart: unless-stopped
+
+x-app-env: &app-env
+  NODE_ENV: production
+  DATABASE_URL: postgresql://flowforge_app:${FLOWFORGE_APP_PASSWORD:?set FLOWFORGE_APP_PASSWORD}@db:5432/flowforge?schema=public
+  REDIS_URL: redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD}@redis:6379
+  CREDENTIAL_ENCRYPTION_KEY: ${CREDENTIAL_ENCRYPTION_KEY:?set CREDENTIAL_ENCRYPTION_KEY (openssl rand -hex 32)}
+  CREDENTIAL_ENCRYPTION_KEY_VERSION: ${CREDENTIAL_ENCRYPTION_KEY_VERSION:-1}
+  CREDENTIAL_ENCRYPTION_PREVIOUS_KEYS: ${CREDENTIAL_ENCRYPTION_PREVIOUS_KEYS:-}
+  HTTP_EXECUTION_ENABLED: ${HTTP_EXECUTION_ENABLED:-false}
+  HTTP_EXECUTION_ALLOWED_TARGETS: ${HTTP_EXECUTION_ALLOWED_TARGETS:-}
+
+services:
+  db:
+    <<: *hardening
+    image: postgres:16.4-alpine@sha256:5660c2cbfea50c7a9127d17dc4e48543eedd3d7a41a595a2dfa572471e37e64c
+    # The entrypoint needs to chown the data directory, then drops to `postgres`.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: postgres
+      FLOWFORGE_OWNER_PASSWORD: ${FLOWFORGE_OWNER_PASSWORD:?set FLOWFORGE_OWNER_PASSWORD}
+      FLOWFORGE_APP_PASSWORD: ${FLOWFORGE_APP_PASSWORD:?set FLOWFORGE_APP_PASSWORD}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./ops/deploy/postgres-init.sh:/docker-entrypoint-initdb.d/10-flowforge.sh:ro
+    networks: [backend]
+    shm_size: 128m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d flowforge"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    <<: *hardening
+    image: redis:7.2-alpine@sha256:2c933526722b4126a61d5c170f766dc159adf97682f0b1cbbc27b1666ba96d84
+    # Runs as the image's `redis` user from the start, so no capabilities are
+    # needed. A new named volume inherits the image's redis-owned /data.
+    user: redis
+    command:
+      - sh
+      - -c
+      - exec redis-server --requirepass "$$REDIS_PASSWORD" --appendonly yes --maxmemory-policy noeviction
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD}
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
+    volumes:
+      - redis-data:/data
+    networks: [backend]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    build:
+      context: .
+      dockerfile: ops/deploy/Dockerfile
+      target: migrate
+    image: ${FLOWFORGE_IMAGE_PREFIX:-flowforge}-migrate:${FLOWFORGE_VERSION:-local}
+    init: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: "no"
+    environment:
+      DATABASE_URL: postgresql://flowforge_owner:${FLOWFORGE_OWNER_PASSWORD:?set FLOWFORGE_OWNER_PASSWORD}@db:5432/flowforge?schema=public
+      PRISMA_HIDE_UPDATE_MESSAGE: "1"
+    networks: [backend]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    <<: *hardening
+    build:
+      context: .
+      dockerfile: ops/deploy/Dockerfile
+      target: web
+    image: ${FLOWFORGE_IMAGE_PREFIX:-flowforge}-web:${FLOWFORGE_VERSION:-local}
+    environment:
+      <<: *app-env
+      AUTH_URL: ${AUTH_URL:?set AUTH_URL to the public https origin}
+      AUTH_SECRET: ${AUTH_SECRET:?set AUTH_SECRET (openssl rand -base64 32)}
+      SMTP_HOST: ${SMTP_HOST:?set SMTP_HOST}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      # Production mail refuses to send without SMTP authentication.
+      SMTP_USER: ${SMTP_USER:?set SMTP_USER}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:?set SMTP_PASSWORD}
+      SMTP_FROM: ${SMTP_FROM:?set SMTP_FROM}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+      TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-}
+      FLOWFORGE_DEV_INVITE_LINKS: "false"
+      WEBHOOK_TRIGGERS_DISABLED: ${WEBHOOK_TRIGGERS_DISABLED:-false}
+    ports:
+      - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-3000}:3000"
+    networks: [backend, edge]
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,nosuid,nodev
+      - /repo/apps/web/.next/cache:size=256m,uid=1000,gid=1000,nosuid,nodev
+    mem_limit: ${WEB_MEM_LIMIT:-1g}
+    pids_limit: 256
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  worker:
+    <<: *hardening
+    build:
+      context: .
+      dockerfile: ops/deploy/Dockerfile
+      target: worker
+    image: ${FLOWFORGE_IMAGE_PREFIX:-flowforge}-worker:${FLOWFORGE_VERSION:-local}
+    environment:
+      <<: *app-env
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-5}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      EGRESS_EXECUTOR_URL: ${EGRESS_EXECUTOR_URL:-http://egress:8790}
+      EGRESS_SHARED_SECRET: ${EGRESS_SHARED_SECRET:-}
+    networks: [backend, egress-link]
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,nosuid,nodev
+    stop_grace_period: 30s
+    mem_limit: ${WORKER_MEM_LIMIT:-1g}
+    pids_limit: 256
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  caddy:
+    <<: *hardening
+    profiles: [tls]
+    image: caddy:2.8-alpine
+    cap_add: [NET_BIND_SERVICE]
+    environment:
+      # Profile-only values use :- because Compose interpolates every service,
+      # even inactive ones. Caddy and the executor refuse to start without them.
+      FLOWFORGE_DOMAIN: ${FLOWFORGE_DOMAIN:-}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./ops/deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      edge:
+        ipv4_address: ${CADDY_IP:-172.31.251.10}
+    depends_on:
+      web:
+        condition: service_healthy
+
+  egress:
+    <<: *hardening
+    profiles: [http]
+    build:
+      context: .
+      dockerfile: ops/egress/Dockerfile
+    image: ${FLOWFORGE_IMAGE_PREFIX:-flowforge}-egress:${FLOWFORGE_VERSION:-local}
+    environment:
+      EGRESS_SHARED_SECRET: ${EGRESS_SHARED_SECRET:-}
+      HTTP_EXECUTION_ALLOWED_TARGETS: ${HTTP_EXECUTION_ALLOWED_TARGETS:-}
+      HTTP_EXECUTION_BLOCKED_CIDRS: ${HTTP_EXECUTION_BLOCKED_CIDRS:-}
+      HTTP_EXECUTION_BLOCKED_HOSTNAMES: ${HTTP_EXECUTION_BLOCKED_HOSTNAMES:-}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    networks: [egress-link, egress-out]
+    user: node
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid,nodev
+    pids_limit: 128
+    mem_limit: 256m
+
+networks:
+  backend:
+    internal: true
+  edge:
+    driver: bridge
+    # Fixed so the caddy service has a known address for TRUSTED_PROXY_IPS.
+    ipam:
+      config:
+        - subnet: ${EDGE_SUBNET:-172.31.251.0/24}
+  egress-link:
+    internal: true
+  egress-out:
+    driver: bridge
+    # Fixed so ops/egress/host-firewall.sh can match it. Change both together.
+    ipam:
+      config:
+        - subnet: ${EGRESS_OUT_SUBNET:-172.31.250.0/24}
+
+volumes:
+  postgres-data: {}
+  redis-data: {}
+  caddy-data: {}
+  caddy-config: {}
