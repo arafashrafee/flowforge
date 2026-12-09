@@ -18,13 +18,20 @@ export type SessionUser = {
   role: UserRole;
   organizationId: string;
   organizationName: string;
+  /** Mailbox ownership proven (verification link, reset or invitation). */
+  emailVerified: boolean;
 };
+
+/** Login result: the session user plus the revocation counter for the JWT. */
+export type AuthenticatedUser = SessionUser & { sessionVersion: number };
 
 const USER_SELECT = {
   id: true,
   email: true,
   name: true,
   role: true,
+  emailVerifiedAt: true,
+  sessionVersion: true,
   organizationId: true,
   activeOrganizationId: true,
   organization: { select: { name: true } },
@@ -66,6 +73,7 @@ function toSessionUser(user: UserWithMembership): SessionUser | null {
     role: membership.role,
     organizationId: membership.organizationId,
     organizationName: membership.organization.name,
+    emailVerified: user.emailVerifiedAt !== null,
   };
 }
 
@@ -136,6 +144,7 @@ export async function registerUser(
         role: created.user.role,
         organizationId: created.user.organizationId,
         organizationName: created.organizationName,
+        emailVerified: false,
       },
     };
   } catch (error) {
@@ -166,7 +175,7 @@ const DUMMY_PASSWORD =
  */
 export async function verifyCredentials(
   input: LoginInput,
-): Promise<SessionUser | null> {
+): Promise<AuthenticatedUser | null> {
   const user = await db.user.findUnique({
     where: { email: input.email },
     select: { ...USER_SELECT, passwordHash: true },
@@ -182,7 +191,17 @@ export async function verifyCredentials(
   const valid = await verifyPassword(user.passwordHash, input.password);
   if (!valid) return null;
 
-  return toSessionUser(user);
+  const sessionUser = toSessionUser(user);
+  return sessionUser ? { ...sessionUser, sessionVersion: user.sessionVersion } : null;
+}
+
+/**
+ * Current revocation counter, or null for a deleted user. Auth.js compares it
+ * with the value baked into the JWT on every session read.
+ */
+export async function readSessionVersion(userId: string): Promise<number | null> {
+  const user = await db.user.findUnique({ where: { id: userId }, select: { sessionVersion: true } });
+  return user?.sessionVersion ?? null;
 }
 
 export type CurrentOrganizationContext = {

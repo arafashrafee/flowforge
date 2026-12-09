@@ -19,7 +19,7 @@ const labelSpan = "text-xs font-medium";
  * Login form island: submit/pending states via `useActionState`; the server
  * action owns validation, rate limiting and the (safe) redirect.
  */
-export function LoginForm({ redirectTo }: { redirectTo: string }) {
+export function LoginForm({ redirectTo, passwordReset = false }: { redirectTo: string; passwordReset?: boolean }) {
   const [state, formAction, pending] = useActionState(logInAction, INITIAL);
 
   const signupHref =
@@ -31,6 +31,12 @@ export function LoginForm({ redirectTo }: { redirectTo: string }) {
     <div className="w-full rounded-xl border border-border bg-card shadow-panel">
       <form action={formAction} className="grid gap-4 px-5 py-5" noValidate>
         <input type="hidden" name="from" value={redirectTo} />
+
+        {passwordReset && !state.error && (
+          <p role="status" className="rounded-lg bg-muted px-3 py-2 text-xs">
+            Password updated. Sign in with your new password.
+          </p>
+        )}
 
         <label className={labelClass}>
           <span className={labelSpan}>Email</span>
@@ -51,7 +57,15 @@ export function LoginForm({ redirectTo }: { redirectTo: string }) {
         </label>
 
         <label className={labelClass}>
-          <span className={labelSpan}>Password</span>
+          <span className="flex items-center justify-between">
+            <span className={labelSpan}>Password</span>
+            <Link
+              href="/forgot-password"
+              className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+            >
+              Forgot password?
+            </Link>
+          </span>
           <Input
             type="password"
             name="password"

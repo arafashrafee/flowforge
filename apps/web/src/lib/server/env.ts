@@ -19,7 +19,11 @@ const webEnvSchema = z.object({
   REDIS_URL: z.string().url(),
   /** Auth.js JWT signing secret. 32+ bytes required (openssl rand -base64 32). */
   AUTH_SECRET: z.string().min(32),
-  /** Canonical origin for cookie issuance behind proxies (optional in dev). */
+  /**
+   * Canonical origin (Phase 6D). Required in production: Auth.js trusts only
+   * this host, the proxy refuses any other Host header, and every emailed
+   * link is built from it.
+   */
   AUTH_URL: z.string().url().optional(),
   /** SMTP configuration for transactional email (Mailpit locally). */
   SMTP_HOST: z.string().min(1).optional(),
@@ -31,6 +35,10 @@ const webEnvSchema = z.object({
   NODE_ENV: z
     .enum(["development", "test", "production"])
     .default("development"),
+}).superRefine((env, ctx) => {
+  if (env.NODE_ENV === "production" && !env.AUTH_URL) {
+    ctx.addIssue({ code: "custom", path: ["AUTH_URL"], message: "AUTH_URL is required in production." });
+  }
 });
 
 export type WebEnv = z.infer<typeof webEnvSchema>;

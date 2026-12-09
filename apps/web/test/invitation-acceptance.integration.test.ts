@@ -69,6 +69,8 @@ async function registerAccount(email: string): Promise<{ userId: string; organiz
   if (response.status !== 201) throw new Error(`registration failed ${response.status}`);
   const body = (await response.json()) as { user: { id: string; organizationId: string } };
   trackedEmails.push(email);
+  // Phase 6D: inviting needs a verified address; fixtures start verified.
+  await db.user.update({ where: { id: body.user.id }, data: { emailVerifiedAt: new Date() } });
   trackedOrganizationIds.push(body.user.organizationId);
   return { userId: body.user.id, organizationId: body.user.organizationId };
 }
@@ -340,6 +342,9 @@ describe("secure invitation acceptance", () => {
       }),
     });
     expect(registerResponse.status).toBe(201);
+    trackedEmails.push(invitedEmail);
+    const before = await db.user.findUniqueOrThrow({ where: { email: invitedEmail }, select: { emailVerifiedAt: true } });
+    expect(before.emailVerifiedAt).toBeNull();
 
     const jar = await login(invitedEmail);
     const response = await jarFetch(jar, "/api/invitations/accept", {
@@ -348,6 +353,9 @@ describe("secure invitation acceptance", () => {
       body: JSON.stringify({ token: invite.token }),
     });
     expect(response.status).toBe(200);
+    // The invitation token was mailed to this address: accepting verifies it.
+    const after = await db.user.findUniqueOrThrow({ where: { email: invitedEmail }, select: { emailVerifiedAt: true } });
+    expect(after.emailVerifiedAt).not.toBeNull();
   });
 
   it("prevents cross-tenant invitation abuse", async () => {

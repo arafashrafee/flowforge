@@ -5,7 +5,9 @@ import { z } from "@flowforge/validation";
 import {
   requireApiOrganizationContext,
   requireApiPermission,
+  requireApiVerifiedEmail,
 } from "@/lib/server/authorization";
+import { appUrl } from "@/lib/server/app-origin";
 import {
   consumeRateLimit,
   rateLimitedResponse,
@@ -51,6 +53,9 @@ export async function POST(request: NextRequest): Promise<Response> {
   );
   if (permissionDenied) return permissionDenied;
 
+  const unverified = await requireApiVerifiedEmail(context);
+  if (unverified) return unverified;
+
   const rate = await consumeRateLimit(
     "inviteCreate",
     `org:${context.organizationId}`,
@@ -92,11 +97,8 @@ export async function POST(request: NextRequest): Promise<Response> {
     where: { id: context.organizationId },
     select: { name: true },
   });
-  const appUrl =
-    process.env.AUTH_URL ??
-    new URL(request.url).origin ??
-    "http://localhost:3000";
-  const inviteUrl = `${new URL(appUrl).origin}/invitations/accept?token=${encodeURIComponent(result.inviteToken)}`;
+  // Canonical origin only: never derived from the request's Host header.
+  const inviteUrl = appUrl("/invitations/accept", { token: result.inviteToken });
 
   // Acceptance links are never persisted. They are sent once here and may also
   // be returned below only in non-production environments.

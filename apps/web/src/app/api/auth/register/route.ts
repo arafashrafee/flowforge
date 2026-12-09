@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { queueVerificationEmail } from "@/lib/server/account-recovery";
 import { registerUser } from "@/lib/server/auth-service";
 import { getRequestClientIp } from "@/lib/server/client-ip.mjs";
 import {
@@ -63,5 +64,6 @@ export async function POST(request: Request): Promise<Response> {
     );
   }
 
+  queueVerificationEmail(result.user.id);
   return NextResponse.json({ user: result.user }, { status: 201 });
 }

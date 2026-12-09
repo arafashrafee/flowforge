@@ -32,7 +32,7 @@ function readEmailSettings() {
     secure: settings.SMTP_SECURE === "true",
     user: settings.SMTP_USER,
     password: settings.SMTP_PASSWORD,
-    from: settings.SMTP_FROM ?? '"FlowForge Invitations" <invitations@flowforge.local>',
+    from: settings.SMTP_FROM ?? '"FlowForge" <no-reply@flowforge.local>',
   };
 }
 

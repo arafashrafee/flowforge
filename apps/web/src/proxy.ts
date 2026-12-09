@@ -1,6 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getToken, type JWT } from "next-auth/jwt";
 
+import { isAllowedRequestHost } from "@/lib/server/app-origin";
+
 /**
  * Auth gate (Next.js 16 `proxy.ts` — the renamed middleware).
  *
@@ -13,6 +15,7 @@ import { getToken, type JWT } from "next-auth/jwt";
  * layout's `requireUser()` stays the authority for live state (deleted users
  * drop their session immediately, renamed orgs show up instantly).
  *
+ *  - Production Host other than AUTH_URL's       → 421, nothing else runs
  *  - Invalid/absent session + protected page → 302 to /login?from=<path>
  *  - Valid session + /login or /signup       → 302 to /
  *  - POST /api/hooks/workflows/:id           → pass through (token-authenticated)
@@ -24,7 +27,10 @@ const SESSION_COOKIE_NAMES = [
   "__Secure-authjs.session-token", // https deployments
 ] as const;
 
-const PUBLIC_PATHS = new Set(["/login", "/signup"]);
+/** Signed-out only: a signed-in visitor is sent to the dashboard. */
+const PUBLIC_PATHS = new Set(["/login", "/signup", "/forgot-password"]);
+/** Reachable signed in or out: emailed links must work in any browser state. */
+const OPEN_PATHS = new Set(["/reset-password", "/verify-email"]);
 const AUTH_API_PREFIX = "/api/auth";
 
 /** Finds a present session cookie (name + value) without validating it. */
@@ -65,7 +71,14 @@ async function hasValidSessionJwt(request: NextRequest): Promise<boolean> {
 }
 
 export async function proxy(request: NextRequest) {
+  // Host-header pinning: never render, redirect or build links for a host
+  // other than the canonical one.
+  if (!isAllowedRequestHost(request.headers.get("host"))) {
+    return new NextResponse(null, { status: 421, headers: { "cache-control": "no-store" } });
+  }
+
   const { pathname, search } = request.nextUrl;
+  if (OPEN_PATHS.has(pathname)) return NextResponse.next();
   const authed = await hasValidSessionJwt(request);
 
   if (PUBLIC_PATHS.has(pathname)) {

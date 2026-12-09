@@ -8,12 +8,12 @@ import { parseSafeRedirect } from "@/lib/validation";
 export async function LoginFormCard({
   searchParams,
 }: {
-  searchParams: Promise<{ from?: string | string[] }>;
+  searchParams: Promise<{ from?: string | string[]; reset?: string | string[] }>;
 }) {
-  const { from } = await searchParams;
+  const { from, reset } = await searchParams;
   const redirectTo = parseSafeRedirect(
     Array.isArray(from) ? from[from.length - 1] : from,
   );
 
-  return <LoginForm redirectTo={redirectTo} />;
+  return <LoginForm redirectTo={redirectTo} passwordReset={reset === "1"} />;
 }

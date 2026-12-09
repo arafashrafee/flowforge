@@ -9,7 +9,7 @@ export const metadata: Metadata = { title: "Log in" };
 export default function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ from?: string | string[] }>;
+  searchParams: Promise<{ from?: string | string[]; reset?: string | string[] }>;
 }) {
   return (
     <div className="flex w-full max-w-sm flex-col gap-5">
