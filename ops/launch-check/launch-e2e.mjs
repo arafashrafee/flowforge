@@ -13,6 +13,7 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
 import { connect, createServer } from "node:net";
 import { chromium } from "playwright-core";
 
@@ -42,7 +43,7 @@ let workflowId;
 const returning = process.env.E2E_MODE === "returning";
 const creds = returning ? JSON.parse(readFileSync("/out/creds.json", "utf8")) : null;
 const email = creds?.email ?? `launch-${Date.now()}@example.test`;
-const password = creds?.password ?? `Launch-${Math.random().toString(36).slice(2)}-Pw9!`;
+const password = creds?.password ?? `Launch-${randomBytes(12).toString("base64url")}-Pw9!`;
 let stepNo = 0;
 async function step(name, fn) {
   stepNo += 1;
