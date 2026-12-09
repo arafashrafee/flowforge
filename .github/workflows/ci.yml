@@ -80,7 +80,7 @@ jobs:
           {
             echo "AUTH_URL=https://flowforge.example.com"
             for name in AUTH_SECRET CREDENTIAL_ENCRYPTION_KEY POSTGRES_PASSWORD FLOWFORGE_OWNER_PASSWORD \
-              FLOWFORGE_APP_PASSWORD REDIS_PASSWORD SMTP_PASSWORD; do echo "$name=ci-placeholder"; done
+              FLOWFORGE_APP_PASSWORD FLOWFORGE_MAINT_PASSWORD REDIS_PASSWORD SMTP_PASSWORD; do echo "$name=ci-placeholder"; done
             echo "SMTP_HOST=smtp.example.com"
             echo "SMTP_USER=ci"
             echo "SMTP_FROM=ci@example.com"

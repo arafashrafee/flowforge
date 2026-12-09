@@ -14,6 +14,9 @@
 #   web      Next.js on port 3000, published on WEB_BIND (loopback by
 #            default). Put a TLS reverse proxy in front; see docs/deploy.md.
 #   worker   Workflow executor. No published port and no outbound route.
+#   maintenance  Retention: prunes expired manual-run receipts and settled HTTP
+#            admission charges, as the flowforge_maint role (delete-only on
+#            those two tables). Worker image, no port, no outbound route.
 #   egress   Optional isolated executor for HTTP Request nodes
 #            (profile "http"; see docs/phase-6c-egress-executor.md).
 #   caddy    Optional TLS reverse proxy with automatic certificates
@@ -21,7 +24,8 @@
 #            peer address and has a fixed IP, so TRUSTED_PROXY_IPS can name it.
 #
 # Networks
-#   backend      internal (no outbound route): db, redis, migrate, web, worker
+#   backend      internal (no outbound route): db, redis, migrate, web, worker,
+#                maintenance
 #   edge         normal bridge: web and caddy, for inbound traffic and outbound SMTP
 #   egress-link  internal: worker <-> egress
 #   egress-out   normal bridge: egress only
@@ -54,6 +58,7 @@ services:
       POSTGRES_DB: postgres
       FLOWFORGE_OWNER_PASSWORD: ${FLOWFORGE_OWNER_PASSWORD:?set FLOWFORGE_OWNER_PASSWORD}
       FLOWFORGE_APP_PASSWORD: ${FLOWFORGE_APP_PASSWORD:?set FLOWFORGE_APP_PASSWORD}
+      FLOWFORGE_MAINT_PASSWORD: ${FLOWFORGE_MAINT_PASSWORD:?set FLOWFORGE_MAINT_PASSWORD}
     volumes:
       - postgres-data:/var/lib/postgresql/data
       - ./ops/deploy/postgres-init.sh:/docker-entrypoint-initdb.d/10-flowforge.sh:ro
@@ -167,6 +172,31 @@ services:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
+
+  maintenance:
+    <<: *hardening
+    image: ${FLOWFORGE_IMAGE_PREFIX:-flowforge}-worker:${FLOWFORGE_VERSION:-local}
+    command: ["node", "--import", "tsx", "src/maintenance/main.ts"]
+    environment:
+      NODE_ENV: production
+      # Only this URL is set: the process cannot fall back to the runtime role.
+      MAINTENANCE_DATABASE_URL: postgresql://flowforge_maint:${FLOWFORGE_MAINT_PASSWORD:?set FLOWFORGE_MAINT_PASSWORD}@db:5432/flowforge?schema=public
+      RETENTION_INTERVAL_SECONDS: ${RETENTION_INTERVAL_SECONDS:-3600}
+      HTTP_ADMISSION_RETENTION_DAYS: ${HTTP_ADMISSION_RETENTION_DAYS:-30}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      LOG_SERVICE_NAME: "@flowforge/maintenance"
+    networks: [backend]
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,nosuid,nodev
+    mem_limit: 256m
+    pids_limit: 64
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      worker:
+        # Same image; waiting on worker lets Compose build it once.
+        condition: service_started
 
   caddy:
     <<: *hardening
