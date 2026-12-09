@@ -13,8 +13,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { VerifyEmailBanner } from "@/components/auth/account-forms";
 import { initialsFor, requireUser } from "@/lib/server/session";
 
-const FOOTER_NOTE =
-  "FlowForge · interactive preview — sections marked “demo” render synthetic fixtures, not live data.";
+const FOOTER_NOTE = "FlowForge · workflow automation for your workspace.";
 
 const NAV_PLACEHOLDERS = [0, 1, 2, 3, 4, 5, 6, 7] as const;
 

@@ -26,7 +26,7 @@ export function ExecutionTrend({ data }: { data: ExecutionAnalytics }) {
               const height = count / peak * 62;
               return (
                 <g key={day}>
-                  <title>{day} UTC: {count} created</title>
+                  <title>{`${day} UTC: ${count} created`}</title>
                   <rect x={index * 10} y="0" width="10" height="64" fill="transparent" />
                   <rect x={index * 10 + 1} y={63 - height} width="8" height={height} fill="currentColor" />
                 </g>

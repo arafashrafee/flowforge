@@ -31,6 +31,16 @@ export async function listWorkflowsForOrganization(
   });
 }
 
+/** The most recently updated workflows, for the overview page. */
+export async function listRecentWorkflowsForOrganization(organizationId: string, limit = 5) {
+  return db.workflow.findMany({
+    where: { organizationId },
+    orderBy: [{ updatedAt: "desc" }],
+    take: limit,
+    select: { id: true, name: true, updatedAt: true, activeVersionId: true },
+  });
+}
+
 export async function findWorkflowForOrganization(
   organizationId: string,
   workflowId: string,

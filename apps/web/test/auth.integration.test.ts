@@ -398,14 +398,14 @@ describe("auth flows over HTTP", () => {
     expect(homeHtml).toContain("Welcome to FlowForge");
     // The layout footer only renders after `requireUser()` resolved — its
     // presence proves the authorized shell rendered (not the skeleton).
-    expect(homeHtml).toContain("interactive preview");
+    expect(homeHtml).toContain("workflow automation for your workspace");
     expect(hasSecretMaterial(homeHtml)).toBe(false);
 
     const workflows = await jarFetch(jar, "/workflows");
     expect(workflows.status).toBe(200);
     const workflowsHtml = await workflows.text();
     expect(workflowsHtml).toContain("FlowForge");
-    expect(workflowsHtml).toContain("interactive preview");
+    expect(workflowsHtml).toContain("workflow automation for your workspace");
     expect(hasSecretMaterial(workflowsHtml)).toBe(false);
   });
 

@@ -2,14 +2,13 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { ArrowRight, FileWarning, Play, Workflow } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from "@/components/ui/card";
-import { DemoBadge, PageHeader } from "@/components/page-bits";
-import { WorkflowStatusBadge } from "@/components/status-badges";
+import { PageHeader } from "@/components/page-bits";
 import { ActivityPreview } from "@/components/analytics/activity-preview";
 import { Badge } from "@/components/ui/badge";
-import { DEMO_WORKFLOWS } from "@/lib/fixtures/demo";
 import { EXECUTION_STATUSES, executionTimestamp, executionDuration } from "@/lib/execution-history";
 import { requireOrganizationPermission } from "@/lib/server/authorization";
 import { readDashboardOverview } from "@/lib/server/repositories/dashboard-overview";
+import { listRecentWorkflowsForOrganization } from "@/lib/server/repositories/workflows";
 import type { LucideIcon } from "lucide-react";
 
 export const instant = false;
@@ -26,8 +25,12 @@ const formatRate = new Intl.NumberFormat("en", { style: "percent", maximumFracti
 export default async function OverviewPage() {
   const { organizationId } = await requireOrganizationPermission("workflow:read");
   let overview;
+  let recentWorkflows;
   try {
-    overview = await readDashboardOverview(organizationId);
+    [overview, recentWorkflows] = await Promise.all([
+      readDashboardOverview(organizationId),
+      listRecentWorkflowsForOrganization(organizationId),
+    ]);
   } catch {
     return (
       <div>
@@ -70,43 +73,44 @@ export default async function OverviewPage() {
       </div>
 
       <div className="mt-6 grid gap-4 lg:grid-cols-5">
-        {/* Workflow activity */}
+        {/* Recently updated workflows */}
         <Card className="lg:col-span-3">
           <CardHeader>
             <div>
-              <CardTitle>Workflow activity</CardTitle>
-              <CardDescription>Fixture workflows in mixed states.</CardDescription>
+              <CardTitle>Workflows</CardTitle>
+              <CardDescription>Recently updated workflows in this workspace.</CardDescription>
             </div>
-            <DemoBadge />
           </CardHeader>
           <CardContent className="px-0 pt-2">
-            <ul role="list">
-              {DEMO_WORKFLOWS.map((wf) => (
-                <li
-                  key={wf.id}
-                  className="flex items-center gap-3 border-t border-border px-5 py-3 first:border-t-0"
-                >
-                  <span
-                    className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted"
-                    aria-hidden
-                  >
-                    <Workflow className="size-4 text-muted-foreground" />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium">{wf.name}</p>
-                    <p className="truncate text-xs text-muted-foreground">
-                      {wf.trigger} · {wf.steps} steps · edited {wf.updatedAt}
-                    </p>
-                  </div>
-                  <WorkflowStatusBadge status={wf.status} />
-                </li>
-              ))}
-            </ul>
+            {recentWorkflows.length === 0 ? (
+              <p className="px-5 py-2 text-sm text-muted-foreground">
+                No workflows yet.{" "}
+                <Link href="/workflows/new" className="font-medium text-accent hover:underline">Create your first workflow</Link>.
+              </p>
+            ) : (
+              <ul aria-label="Recently updated workflows">
+                {recentWorkflows.map((workflow) => (
+                  <li key={workflow.id} className="flex items-center gap-3 border-t border-border px-5 py-3 first:border-t-0">
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted" aria-hidden>
+                      <Workflow className="size-4 text-muted-foreground" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <Link href={`/workflows/${workflow.id}/edit`} className="block truncate text-sm font-medium hover:underline">
+                        {workflow.name}
+                      </Link>
+                      <p className="truncate text-xs text-muted-foreground">
+                        Updated <time dateTime={workflow.updatedAt.toISOString()}>{executionTimestamp(workflow.updatedAt.toISOString())}</time>
+                      </p>
+                    </div>
+                    {workflow.activeVersionId
+                      ? <Badge variant="success">Published</Badge>
+                      : <Badge variant="neutral">Draft</Badge>}
+                  </li>
+                ))}
+              </ul>
+            )}
           </CardContent>
           <CardFooter>
-            <span className="text-[11px] text-muted-foreground">
-              Sample workflows and statuses.
-            </span>
             <Link
               href="/workflows"
               className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline"
@@ -187,8 +191,8 @@ export default async function OverviewPage() {
           <QuickCard
             href="/settings"
             icon={FileWarning}
-            title="Prepare settings"
-            body="Workspace defaults you will be able to configure later."
+            title="Workspace settings"
+            body="Manage your account and workspace."
           />
         </div>
       </section>

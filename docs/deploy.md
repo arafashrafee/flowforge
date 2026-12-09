@@ -233,6 +233,8 @@ affected.
 
 ## 9. Operations
 
+- **Before a release:** run `ops/launch-check/run.sh` against the new images
+  (see [launch check](launch-check.md)).
 - **Scale workers:** `docker compose ... up -d --scale worker=3`. Workers claim
   executions with a lease, so replicas do not run the same execution twice.
 - **HTTP Request nodes:** set `HTTP_EXECUTION_ENABLED=true`,
