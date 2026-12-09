@@ -30,11 +30,20 @@
 #   egress-link  internal: worker <-> egress
 #   egress-out   normal bridge: egress only
 
+# Rotate container logs so stdout cannot fill the disk: at most 5 x 10 MB per
+# container. Override with LOG_MAX_SIZE / LOG_MAX_FILES.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: ${LOG_MAX_SIZE:-10m}
+    max-file: "${LOG_MAX_FILES:-5}"
+
 x-hardening: &hardening
   init: true
   cap_drop: [ALL]
   security_opt: [no-new-privileges:true]
   restart: unless-stopped
+  logging: *logging
 
 x-app-env: &app-env
   NODE_ENV: production
@@ -64,6 +73,8 @@ services:
       - ./ops/deploy/postgres-init.sh:/docker-entrypoint-initdb.d/10-flowforge.sh:ro
     networks: [backend]
     shm_size: 128m
+    # Includes shared buffers and the 128m shm. Raise it with the host's RAM.
+    mem_limit: ${POSTGRES_MEM_LIMIT:-1g}
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d flowforge"]
       interval: 5s
@@ -79,10 +90,15 @@ services:
     command:
       - sh
       - -c
-      - exec redis-server --requirepass "$$REDIS_PASSWORD" --appendonly yes --maxmemory-policy noeviction
+      # maxmemory bounds the dataset. With noeviction a full Redis refuses
+      # writes (queueing fails, /api/ready stays up) instead of being OOM-killed.
+      - exec redis-server --requirepass "$$REDIS_PASSWORD" --appendonly yes --maxmemory "$$REDIS_MAXMEMORY" --maxmemory-policy noeviction
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD}
       REDISCLI_AUTH: ${REDIS_PASSWORD}
+      REDIS_MAXMEMORY: ${REDIS_MAXMEMORY:-256mb}
+    # Headroom above maxmemory for AOF rewrites and client buffers.
+    mem_limit: ${REDIS_MEM_LIMIT:-512m}
     volumes:
       - redis-data:/data
     networks: [backend]
@@ -102,6 +118,7 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     restart: "no"
+    logging: *logging
     environment:
       DATABASE_URL: postgresql://flowforge_owner:${FLOWFORGE_OWNER_PASSWORD:?set FLOWFORGE_OWNER_PASSWORD}@db:5432/flowforge?schema=public
       PRISMA_HIDE_UPDATE_MESSAGE: "1"
@@ -201,8 +218,9 @@ services:
   caddy:
     <<: *hardening
     profiles: [tls]
-    image: caddy:2.8-alpine
+    image: caddy:2.8-alpine@sha256:af32e97399febea808609119bb21544d0265c58a02836576e32a2d082c262c17
     cap_add: [NET_BIND_SERVICE]
+    mem_limit: 256m
     environment:
       # Profile-only values use :- because Compose interpolates every service,
       # even inactive ones. Caddy and the executor refuse to start without them.

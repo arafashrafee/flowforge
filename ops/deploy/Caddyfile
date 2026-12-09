@@ -3,6 +3,20 @@
 # domain's DNS must point at this host and ports 80/443 must be reachable.
 {$FLOWFORGE_DOMAIN} {
 	encode zstd gzip
+
+	# Security headers for every response. HSTS covers this host only (no
+	# includeSubDomains, no preload), so other subdomains are unaffected.
+	# FlowForge never renders inside a frame, so framing is refused outright.
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+		Cross-Origin-Opener-Policy "same-origin"
+		-Server
+		-X-Powered-By
+	}
 	reverse_proxy web:3000 {
 		# The web server trusts only this header, and only from TRUSTED_PROXY_IPS.
 		# header_up replaces any value the client sent.

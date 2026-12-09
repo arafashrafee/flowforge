@@ -170,6 +170,19 @@ try {
     throw new Error("new run did not complete in 90 s");
   });
  } else {
+  await step("security-headers", async () => {
+    // Set by ops/deploy/Caddyfile on every response.
+    const response = await page.goto(`${ORIGIN}/login`);
+    const headers = response.headers();
+    assert.equal(headers["strict-transport-security"], "max-age=31536000", "HSTS");
+    assert.equal(headers["x-frame-options"], "DENY", "X-Frame-Options");
+    assert.equal(headers["x-content-type-options"], "nosniff", "X-Content-Type-Options");
+    assert.equal(headers["referrer-policy"], "strict-origin-when-cross-origin", "Referrer-Policy");
+    assert.equal(headers["cross-origin-opener-policy"], "same-origin", "COOP");
+    assert.ok(headers["permissions-policy"], "Permissions-Policy");
+    assert.equal(headers["server"], undefined, "Server header removed");
+    assert.equal(headers["x-powered-by"], undefined, "X-Powered-By removed");
+  });
   await step("signup", async () => {
     await page.goto(`${ORIGIN}/signup`);
     await page.getByLabel("Name").fill("Launch Check");

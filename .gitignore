@@ -5,6 +5,9 @@ dist
 .turbo
 .env
 .env.local
+# Production settings hold every secret; the template stays tracked.
+.env.*
+!.env.example
 # Local secret variants (Development.local, .test.local, .production.local)
 .env*.local
 *.log
@@ -13,3 +16,4 @@ dist
 coverage
 playwright-report
 test-results
+/backups
