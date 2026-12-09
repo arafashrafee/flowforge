@@ -193,9 +193,47 @@ Migrations are forward-only. Take a backup (section 7) before upgrading across
 releases that add migrations. To roll back code, check out the earlier release
 and restore the backup taken before the upgrade.
 
-To build images in CI instead of on the host, build each target, push it, set
-`FLOWFORGE_IMAGE_PREFIX` and `FLOWFORGE_VERSION` to match, then run
-`docker compose ... pull` followed by `docker compose ... up -d --no-build`.
+### Prebuilt images from GitHub Container Registry
+
+Pushing a `v*` tag runs the whole CI pipeline (lint, tests, image build and the
+launch check). Only if all of it passes does the `publish` job push
+`flowforge-web`, `flowforge-worker`, `flowforge-migrate` and `flowforge-egress`
+to `ghcr.io/<owner>/`, tagged with the version and `latest`, for `linux/amd64`.
+The server then pulls ready images instead of building them, so it needs no
+build memory and no swap for builds.
+
+Cut a release from an up-to-date `master`:
+
+```bash
+git tag -a v1.0.0 -m "FlowForge 1.0.0"
+git push origin v1.0.0
+```
+
+After the first release, open each of the four packages on GitHub (your
+profile, **Packages**), and under **Package settings** set the visibility to
+**Public**. New packages start private. Public images need no registry login on
+the server, and public storage is free. Keep them private only if you also run
+`docker login ghcr.io` on the server with a read-only token.
+
+On the server, set in `.env.production`:
+
+```bash
+FLOWFORGE_IMAGE_PREFIX=ghcr.io/<owner>/flowforge
+FLOWFORGE_VERSION=v1.0.0
+```
+
+Then deploy or upgrade without building:
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env.production \
+  --profile tls pull
+docker compose -f docker-compose.prod.yml --env-file .env.production \
+  --profile tls up -d --no-build
+```
+
+To upgrade, change `FLOWFORGE_VERSION` and run both commands again. To roll
+back, set the previous version (and restore the pre-upgrade backup if the
+release added migrations). Pin an exact version in production, not `latest`.
 
 ## 6. Email (SMTP)
 
