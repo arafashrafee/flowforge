@@ -89,3 +89,15 @@ jobs:
       - run: docker build -f ops/deploy/Dockerfile --target migrate -t flowforge-migrate:ci .
       - run: docker build -f ops/deploy/Dockerfile --target web -t flowforge-web:ci .
       - run: docker build -f ops/deploy/Dockerfile --target worker -t flowforge-worker:ci .
+
+  launch-check:
+    # Production compose stack with TLS, a real browser journey, and the
+    # restart / Redis outage / worker crash / backup-restore drills
+    # (docs/launch-check.md). Runs after the image build job passes.
+    needs: images
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose version
+      - run: ops/launch-check/run.sh
