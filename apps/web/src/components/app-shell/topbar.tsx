@@ -136,13 +136,6 @@ export function TopBar({
         {titleFor(pathname)}
       </h1>
 
-      <span
-        className="hidden min-w-0 max-w-48 truncate rounded-md border border-border bg-muted px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground lg:inline-flex"
-        title="Signed-in organization"
-      >
-        {organizationName}
-      </span>
-
       <div className="order-last w-full min-w-0 lg:order-none lg:w-auto lg:shrink-0">
         <WorkspaceSwitcher
           workspaces={workspaces}

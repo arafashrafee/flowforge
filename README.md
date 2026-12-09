@@ -92,6 +92,9 @@ migration job, web, worker, and optional Caddy TLS and egress executor) from
 the images in `ops/deploy/Dockerfile`. Probes: `GET /api/health` (liveness) and
 `GET /api/ready` (PostgreSQL and Redis reachable). Follow the
 [deploy guide](docs/deploy.md) for secrets, ingress, SMTP, upgrades and backups.
+Before a release, run `ops/launch-check/run.sh`: it brings that stack up with
+TLS, drives a browser through sign-up to a completed run, and rehearses a
+restart, a Redis outage and a backup restore ([launch check](docs/launch-check.md)).
 
 ## Commands
 

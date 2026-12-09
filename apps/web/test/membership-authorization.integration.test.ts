@@ -174,7 +174,7 @@ describe("live membership authorization (1B-A2)", () => {
     // The protected route must be fully dynamic: no authenticated or tenant
     // dashboard content may be emitted after membership revocation.
     expect(html).toContain("NEXT_REDIRECT;replace;/workspace-unavailable;307;");
-    expect(html).not.toContain("interactive preview");
+    expect(html).not.toContain("workflow automation for your workspace");
   });
 
   it("does not let JWT organization claims switch tenants without membership", async () => {
@@ -217,7 +217,7 @@ describe("live membership authorization (1B-A2)", () => {
 
     const response = await jarFetch(jar, "/workflows");
     const responseHtml = await response.text();
-    expect(responseHtml).not.toContain("interactive preview");
+    expect(responseHtml).not.toContain("workflow automation for your workspace");
     expect(responseHtml).not.toContain("Welcome to FlowForge");
   });
 });

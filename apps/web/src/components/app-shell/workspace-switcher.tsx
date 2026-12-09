@@ -56,7 +56,7 @@ export function WorkspaceSwitcher({
   const activeWorkspace = workspaces.find((item) => item.id === selected);
 
   return (
-    <div className="relative">
+    <div className="relative flex items-center gap-2">
       <label className="sr-only" htmlFor="workspace-switcher">
         Active workspace
       </label>
@@ -79,7 +79,7 @@ export function WorkspaceSwitcher({
           </option>
         ))}
       </select>
-      <div className="mt-0.5 flex items-center gap-1.5">
+      <div className="flex shrink-0 items-center gap-1.5">
         {isPending ? (
           <span className="text-[11px] text-muted-foreground">Switching...</span>
         ) : (

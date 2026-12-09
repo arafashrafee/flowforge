@@ -14,7 +14,7 @@ export default async function WorkflowEditorPage() {
     <div className="flex min-h-0 flex-col gap-4">
       <PageHeader
         title="Workflow editor"
-        description="Build a workflow visually. This milestone is editor-only; runs, persistence and publishing are not available yet."
+        description="Build a workflow visually, save it as a draft, then publish a version to run it."
       />
 
       <Card className="overflow-hidden">
