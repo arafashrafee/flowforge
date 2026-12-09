@@ -6,7 +6,7 @@ import { clearAuthRateLimits } from "@/lib/server/rate-limit";
 
 process.env.DATABASE_URL = testDatabaseUrl();
 const { db } = await import("@flowforge/db");
-const { issueAuthToken, authTokenDigest } = await import("@/lib/server/auth-tokens");
+const { issueAuthToken, authTokenDigest, voidAuthTokens } = await import("@/lib/server/auth-tokens");
 const { confirmEmailVerification, resetPasswordWithToken } = await import("@/lib/server/account-recovery");
 
 const BASE = "http://127.0.0.1:3100";
@@ -178,6 +178,27 @@ describe("password reset", () => {
     const fresh = await logIn(user.email, NEW_PASSWORD);
     expect(fresh.ok).toBe(true);
     expect((await fresh.session.fetch("/api/workspaces")).status).toBe(200);
+  });
+
+  it("voids a link created after the voiding transaction began", async () => {
+    const user = await register("void-race");
+    await db.$transaction(async (tx) => {
+      // Pins this transaction's now() before the token exists.
+      await tx.$queryRaw`SELECT now()`;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      // Committed outside the transaction, so its createdAt is later than now().
+      await db.$executeRaw`INSERT INTO "AuthToken" ("id", "userId", "purpose", "tokenHash", "email", "expiresAt", "createdAt")
+        VALUES (gen_random_uuid(), ${user.id}, 'PASSWORD_RESET'::"AuthTokenPurpose",
+          ${authTokenDigest(`ffpr_${"R".repeat(43)}${marker}`)}, ${user.email},
+          clock_timestamp() + interval '10 minutes', clock_timestamp())`;
+      await voidAuthTokens(tx, user.id, "PASSWORD_RESET");
+    });
+    const rows = await db.authToken.findMany({
+      where: { userId: user.id, purpose: "PASSWORD_RESET" },
+      select: { usedAt: true, createdAt: true },
+    });
+    expect(rows.length).toBe(1);
+    expect(rows[0]!.usedAt!.getTime()).toBeGreaterThanOrEqual(rows[0]!.createdAt.getTime());
   });
 
   it("serves the recovery pages signed out and signed in", async () => {

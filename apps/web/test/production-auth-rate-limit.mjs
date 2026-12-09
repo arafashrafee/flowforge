@@ -9,6 +9,9 @@ const originPort = 3110;
 const ipv4 = { host: "127.0.0.1", localAddress: "127.0.0.1" };
 const ipv6 = { host: "::1", localAddress: "::1" };
 const clientIpHeader = "x-flowforge-client-ip";
+// Production serves only AUTH_URL's host (421 otherwise), so every request,
+// direct or through the test proxy, presents that host.
+const canonicalHost = `127.0.0.1:${originPort}`;
 
 function send(port, client, path, payload, attempt = 1, json = path.endsWith("/register")) {
   const body = payload && (json ? JSON.stringify(payload) : new URLSearchParams(payload).toString());
@@ -19,6 +22,7 @@ function send(port, client, path, payload, attempt = 1, json = path.endsWith("/r
       path,
       method: body ? "POST" : "GET",
       headers: {
+        host: canonicalHost,
         ...(body && {
           "content-type": json ? "application/json" : "application/x-www-form-urlencoded",
         }),
@@ -45,6 +49,7 @@ async function startApp(t, trustProxy, redisUrl) {
       REDIS_URL: redisUrl ?? redis.href,
       HOST: "::",
       PORT: String(originPort),
+      AUTH_URL: `http://${canonicalHost}`,
       TRUST_PROXY: String(trustProxy),
       TRUSTED_PROXY_IPS: trustProxy ? "127.0.0.1" : "",
     },

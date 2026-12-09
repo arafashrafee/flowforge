@@ -1,0 +1,11 @@
+# TLS front for FlowForge (docker-compose.prod.yml, profile "tls").
+# Caddy obtains and renews the certificate for FLOWFORGE_DOMAIN itself; the
+# domain's DNS must point at this host and ports 80/443 must be reachable.
+{$FLOWFORGE_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy web:3000 {
+		# The web server trusts only this header, and only from TRUSTED_PROXY_IPS.
+		# header_up replaces any value the client sent.
+		header_up X-FlowForge-Client-IP {remote_host}
+	}
+}

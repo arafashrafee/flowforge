@@ -85,6 +85,14 @@ signs the account out everywhere. Production requires `AUTH_URL`: only that
 host is served and every emailed link uses it. See
 [auth hardening](docs/phase-6d-auth-hardening.md).
 
+## Deploying
+
+`docker-compose.prod.yml` runs the full stack (PostgreSQL, Redis, a one-shot
+migration job, web, worker, and optional Caddy TLS and egress executor) from
+the images in `ops/deploy/Dockerfile`. Probes: `GET /api/health` (liveness) and
+`GET /api/ready` (PostgreSQL and Redis reachable). Follow the
+[deploy guide](docs/deploy.md) for secrets, ingress, SMTP, upgrades and backups.
+
 ## Commands
 
 | Command | Purpose |
@@ -98,7 +106,7 @@ host is served and every emailed link uses it. See
 
 - Node 22 (`.nvmrc`), pnpm 9.15 (`packageManager` field pinned).
 - Worker runs "type: module" ESM with NodeNext module resolution; relative imports use `.js` extensions.
-- Worker `start` scripts execute TypeScript through `tsx`; compiled container packaging lands in Phase 6.
+- Worker `start` scripts execute TypeScript through `tsx`; the production image runs it the same way (`node --import tsx`).
 - Do not commit `.env*` (only `.env.example`); no real credentials anywhere.
 
 ## Production client IPs
