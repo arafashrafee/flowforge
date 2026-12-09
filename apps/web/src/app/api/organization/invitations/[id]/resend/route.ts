@@ -3,7 +3,9 @@ import { NextRequest, NextResponse } from "next/server";
 import {
   requireApiOrganizationContext,
   requireApiPermission,
+  requireApiVerifiedEmail,
 } from "@/lib/server/authorization";
+import { appUrl } from "@/lib/server/app-origin";
 import {
   consumeRateLimit,
   rateLimitedResponse,
@@ -26,6 +28,9 @@ export async function POST(
   const permissionDenied = await requireApiPermission(context, "organization:manage");
   if (permissionDenied) return permissionDenied;
 
+  const unverified = await requireApiVerifiedEmail(context);
+  if (unverified) return unverified;
+
   const rate = await consumeRateLimit("inviteResend", `org:${context.organizationId}`);
   if (!rate.allowed) return rateLimitedResponse(rate.retryAfterSeconds);
 
@@ -43,9 +48,8 @@ export async function POST(
     select: { name: true },
   });
 
-  const appUrl =
-    process.env.AUTH_URL ?? new URL(_request.url).origin ?? "http://localhost:3000";
-  const inviteUrl = `${new URL(appUrl).origin}/invitations/accept?token=${encodeURIComponent(result.inviteToken)}`;
+  // Canonical origin only: never derived from the request's Host header.
+  const inviteUrl = appUrl("/invitations/accept", { token: result.inviteToken });
 
   const delivery = await sendOrganizationInvitationEmail({
     to: result.invitation.email,

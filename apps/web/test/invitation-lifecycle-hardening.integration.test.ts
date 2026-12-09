@@ -68,6 +68,8 @@ async function registerAccount(email: string): Promise<{ userId: string; organiz
   if (response.status !== 201) throw new Error(`registration failed ${response.status}`);
   const body = (await response.json()) as { user: { id: string; organizationId: string } };
   trackedEmails.push(email);
+  // Phase 6D: inviting needs a verified address; fixtures start verified.
+  await db.user.update({ where: { id: body.user.id }, data: { emailVerifiedAt: new Date() } });
   trackedOrganizationIds.push(body.user.organizationId);
   return { userId: body.user.id, organizationId: body.user.organizationId };
 }

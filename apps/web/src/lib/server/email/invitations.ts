@@ -3,7 +3,7 @@ import {
   type EmailDeliveryResult,
 } from "@/lib/server/email/mailer";
 
-function escapeHtml(value: string): string {
+export function escapeHtml(value: string): string {
   return value
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")

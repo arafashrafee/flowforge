@@ -30,7 +30,7 @@ export const emailFieldSchema = emailSchema;
 export const PASSWORD_MIN = 12;
 export const PASSWORD_MAX = 128;
 
-const passwordSchema = z
+export const passwordSchema = z
   .string()
   .min(PASSWORD_MIN, `Use at least ${PASSWORD_MIN} characters.`)
   .max(PASSWORD_MAX, `Use at most ${PASSWORD_MAX} characters.`);

@@ -10,6 +10,7 @@ import type { WorkspaceSummary } from "@/lib/server/repositories/organizations";
 import type { OrganizationContext } from "@/lib/server/authorization";
 import type { SessionUser } from "@/lib/server/auth-service";
 import { Skeleton } from "@/components/ui/skeleton";
+import { VerifyEmailBanner } from "@/components/auth/account-forms";
 import { initialsFor, requireUser } from "@/lib/server/session";
 
 const FOOTER_NOTE =
@@ -74,6 +75,7 @@ async function AuthorizedShell({
           activeWorkspaceId={context.organizationId}
           activeWorkspaceRole={context.role}
         />
+        {!user.emailVerified && <VerifyEmailBanner email={user.email} />}
         <main
           id="main-content"
           className="flex-1 px-4 pb-10 pt-6 md:px-8"

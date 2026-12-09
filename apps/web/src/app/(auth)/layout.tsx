@@ -17,9 +17,8 @@ export default function AuthLayout({ children }: PropsWithChildren) {
       </main>
       <footer className="px-4 pb-6 text-center">
         <p className="mx-auto max-w-md text-[11px] leading-relaxed text-muted-foreground">
-          FlowForge · Phase 1A — email + password sign-in. Verified email,
-          password reset and abuse-protection tooling are planned for later
-          phases.
+          FlowForge · email + password sign-in with emailed verification and
+          password reset links.
         </p>
       </footer>
     </div>

@@ -28,6 +28,11 @@ export const AUTH_RATE_LIMITS = {
   credentialWrite: { limit: 60, windowSeconds: 3600 },
   // Request flood guard for public webhooks; admission quotas live in the DB.
   webhookIp: { limit: 300, windowSeconds: 60 },
+  // Phase 6D account recovery and verification.
+  passwordResetIp: { limit: 10, windowSeconds: 600 },
+  passwordResetEmail: { limit: 3, windowSeconds: 3600 },
+  authTokenIp: { limit: 20, windowSeconds: 600 },
+  verificationResend: { limit: 5, windowSeconds: 3600 },
 } as const;
 
 export type RateScope = keyof typeof AUTH_RATE_LIMITS;

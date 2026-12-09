@@ -221,6 +221,10 @@ export async function acceptOrganizationInvitation(
         },
       });
 
+      // The token was mailed to this address, so accepting proves the inbox.
+      await tx.$executeRaw`UPDATE "User" SET "emailVerifiedAt" = now(), "updatedAt" = now()
+        WHERE "id" = ${userId} AND "emailVerifiedAt" IS NULL`;
+
       return {
         ok: true,
         organizationId: invitation.organizationId,

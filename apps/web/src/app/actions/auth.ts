@@ -4,6 +4,7 @@ import { AuthError } from "next-auth";
 import { redirect } from "next/navigation";
 
 import { signIn, signOut } from "@/auth";
+import { queueVerificationEmail } from "@/lib/server/account-recovery";
 import { registerUser } from "@/lib/server/auth-service";
 import { getRequestClientIp } from "@/lib/server/client-ip.mjs";
 import { AUTH_LIMIT_UNAVAILABLE, consumeRateLimit } from "@/lib/server/rate-limit";
@@ -113,6 +114,10 @@ export async function signUpAction(
     }
     return { error: GENERIC_REGISTER_ERROR };
   }
+
+  // Mail the verification link after the response; delivery problems never
+  // block signup (the dashboard banner can resend).
+  queueVerificationEmail(result.user.id);
 
   // Registration succeeded — sign straight in. A failure here (rare: e.g.
   // Redis hiccup mid-flow) sends the user to login as their account exists.

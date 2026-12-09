@@ -76,6 +76,15 @@ route, holding no database, Redis or vault secrets. The worker hands it signed,
 admitted attempts and receives status metadata only. Targets must be on an
 exact-URL allowlist. See [egress executor](docs/phase-6c-egress-executor.md).
 
+## Accounts and sign-in
+
+Email + password (Argon2id). New accounts get an emailed confirmation link and
+must confirm before inviting teammates; accepting an emailed invitation also
+confirms. `/forgot-password` mails a single-use reset link (30 minutes) that
+signs the account out everywhere. Production requires `AUTH_URL`: only that
+host is served and every emailed link uses it. See
+[auth hardening](docs/phase-6d-auth-hardening.md).
+
 ## Commands
 
 | Command | Purpose |

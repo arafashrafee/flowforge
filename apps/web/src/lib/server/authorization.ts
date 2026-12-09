@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 
 import { auth } from "@/auth";
+import { db } from "@flowforge/db";
 import {
   findCurrentOrganizationContext as findCurrentContext,
 } from "@/lib/server/auth-service";
@@ -59,6 +60,19 @@ export async function requireApiOrganizationContext(options?: { requireActiveWor
     };
   }
   return { context, response: null };
+}
+
+/**
+ * Actions that mail other people (invitations) need a proven mailbox, so an
+ * unverified account cannot use FlowForge to send mail to arbitrary addresses.
+ */
+export async function requireApiVerifiedEmail(context: OrganizationContext): Promise<NextResponse | null> {
+  const user = await db.user.findUnique({ where: { id: context.userId }, select: { emailVerifiedAt: true } });
+  if (user?.emailVerifiedAt) return null;
+  return NextResponse.json(
+    { error: "Confirm your email address before inviting teammates.", code: "EMAIL_UNVERIFIED" },
+    { status: 403 },
+  );
 }
 
 export async function requireApiPermission(

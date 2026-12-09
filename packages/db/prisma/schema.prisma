@@ -44,6 +44,13 @@ model User {
   /// Argon2id hash of the user's password. Null = no password credential
   /// (e.g. users created before Phase 1A). Never selected into DTOs.
   passwordHash         String?
+  /// Set once the user proves mailbox ownership (verification link or a
+  /// completed password reset). Null = unverified.
+  emailVerifiedAt      DateTime?
+  /// Bumped when every existing session must end (e.g. password reset).
+  /// The JWT carries the value it was issued with; a mismatch signs out.
+  sessionVersion       Int                      @default(0)
+  authTokens           AuthToken[]
 
   draftsUpdated       WorkflowDraft[]     @relation("UserDrafts")
   createdCredentials  Credential[]        @relation("CreatedCredentials")
@@ -341,4 +348,27 @@ model Credential {
   @@unique([organizationId, name])
   @@index([keyVersion])
   @@index([createdById])
+}
+
+enum AuthTokenPurpose {
+  EMAIL_VERIFICATION
+  PASSWORD_RESET
+}
+
+/// Single-use emailed tokens. Only the SHA-256 digest of the token is stored.
+model AuthToken {
+  id        String           @id @default(uuid()) @db.Uuid
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  purpose   AuthTokenPurpose
+  /// Lowercase hex SHA-256 of the emailed token.
+  tokenHash String           @unique @db.Char(64)
+  /// Email address the token was issued for; a later email change voids it.
+  email     String
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime         @default(now())
+
+  @@index([userId, purpose])
+  @@index([expiresAt])
 }

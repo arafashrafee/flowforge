@@ -12,16 +12,18 @@ import { loginSchema } from "@/lib/validation";
  * id via a `typeof`-narrowed assignment; role/organization stay in the token
  * and are re-read from the database in the session DAL (`lib/server/session`).
  *
- * SECURITY / PRODUCTION TODO (documented in the Phase 1A report):
- *  - `trustHost: true` accepts any Host header. Acceptable for local dev and
- *    when AUTH_URL is set to the canonical origin (Auth.js validates against
- *    it); tighten to the exact host before public deployment.
- *  - Credentials auth cannot prove email ownership. Verified email lands in a
- *    later phase together with password reset.
+ * Host handling (Phase 6D): the Host header is trusted only outside
+ * production. In production Auth.js trusts the host only when AUTH_URL names
+ * the canonical origin, which next-auth then uses instead of the request's
+ * Host; the proxy also refuses any other Host (`isAllowedRequestHost`).
+ * Without AUTH_URL production auth fails closed (UntrustedHost).
+ *
+ * Revocation: the JWT carries `sv` (User.sessionVersion at login). Every
+ * session read re-checks it, so a password reset signs out every device.
  */
 export const { handlers, auth, signIn, signOut } = NextAuth({
   session: { strategy: "jwt" },
-  trustHost: true,
+  trustHost: process.env.NODE_ENV !== "production" || Boolean(process.env.AUTH_URL),
   pages: { signIn: "/login" },
   providers: [
     Credentials({
@@ -51,13 +53,22 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
      * unlisted-property narrowing), letting the assignment back through the
      * JWT's index signature without a single cast.
      */
-    jwt({ token, user }) {
+    async jwt({ token, user }) {
       if (user) {
         token.id = user.id;
         if ("role" in user) token.role = user.role;
         if ("organizationId" in user) token.organizationId = user.organizationId;
+        token.sv = "sessionVersion" in user && typeof user.sessionVersion === "number" ? user.sessionVersion : 0;
+        return token;
       }
-      return token;
+      if (typeof token.id !== "string") return null;
+      // Tokens minted before Phase 6D carry no `sv`; they match version 0.
+      const issued = typeof token.sv === "number" ? token.sv : 0;
+      const { readSessionVersion } = await import("@/lib/server/auth-service");
+      const current = await readSessionVersion(token.id);
+      // A deleted user (null) keeps the token: downstream lookups already
+      // treat it as signed out and show the generic recovery page.
+      return current === null || current === issued ? token : null;
     },
     /** Expose the verified user id from the JWT's claims on the session. */
     session({ session, token }) {
