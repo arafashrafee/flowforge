@@ -25,8 +25,11 @@ the `edge` network. The worker reaches the internet only through `egress`.
 
 ## Requirements
 
-- Linux host with Docker Engine 24+ and the Compose plugin. 2 vCPU and 4 GB RAM
-  is enough for a small team; image builds need about 3 GB of free memory.
+- Linux host, x86_64 (`amd64`) or ARM (`arm64`), with Docker Engine 24+ and the
+  Compose plugin. 2 vCPU and 4 GB RAM is enough for a small team; image builds
+  need about 3 GB of free memory. The released images cover both
+  architectures, so an ARM host such as an Oracle Cloud Always Free Ampere A1
+  VM works too (see "Oracle Cloud" under section 0).
 - A DNS name pointing at the host, for example `flowforge.example.com`.
 - An SMTP account that can send from your chosen From address. Email
   verification and password reset depend on it.
@@ -82,6 +85,29 @@ root.
 5. **Docker.** Install Docker Engine and the Compose plugin from Docker's own
    apt repository, then add your user to the `docker` group.
 6. **Clone** the repository, for example to `/opt/flowforge`.
+
+### Oracle Cloud (Always Free ARM)
+
+An Ampere A1 VM (`VM.Standard.A1.Flex`, Ubuntu 24.04) runs the `arm64` images.
+Two Oracle defaults differ from other hosts:
+
+- **Two firewalls.** Oracle's network blocks every port except 22 until you add
+  ingress rules for TCP 80, TCP 443 and UDP 443 to the subnet's security list
+  (or a network security group) in the Oracle console.
+- **Preset iptables rules.** Oracle's Ubuntu image ships rules in
+  `/etc/iptables/rules.v4` that reject everything but SSH, and they conflict
+  with ufw. Before step 2, remove them, keeping the image's SSH-only default
+  until ufw takes over:
+
+  ```bash
+  sudo apt purge -y netfilter-persistent iptables-persistent
+  sudo iptables -P INPUT ACCEPT && sudo iptables -F
+  sudo apt install -y ufw
+  ```
+
+  Then run step 2 straight away.
+
+The login user is `ubuntu`, which already has sudo.
 
 ## 1. Configure
 
@@ -198,7 +224,8 @@ and restore the backup taken before the upgrade.
 Pushing a `v*` tag runs the whole CI pipeline (lint, tests, image build and the
 launch check). Only if all of it passes does the `publish` job push
 `flowforge-web`, `flowforge-worker`, `flowforge-migrate` and `flowforge-egress`
-to `ghcr.io/<owner>/`, tagged with the version and `latest`, for `linux/amd64`.
+to `ghcr.io/<owner>/`, tagged with the version and `latest`, for `linux/amd64` and `linux/arm64`
+(one tag; Docker pulls the host's architecture).
 The server then pulls ready images instead of building them, so it needs no
 build memory and no swap for builds.
 
