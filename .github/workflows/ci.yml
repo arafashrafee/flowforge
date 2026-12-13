@@ -109,9 +109,12 @@ jobs:
     # Registry only for a v* tag and only after every other job passed.
     # Names match FLOWFORGE_IMAGE_PREFIX=ghcr.io/<owner>/flowforge and
     # FLOWFORGE_VERSION=<tag>; see docs/deploy.md, section 5.
+    # Each image is built for linux/amd64 and linux/arm64 on a native runner
+    # (no QEMU) and pushed by digest; `publish-manifest` then joins the two
+    # digests into one multi-arch tag, so x86 and ARM hosts pull the same name.
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [lint, test, images, launch-check]
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.arch.runner }}
     timeout-minutes: 30
     permissions:
       contents: read
@@ -119,16 +122,19 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        include:
+        image:
           - { name: web, dockerfile: ops/deploy/Dockerfile, target: web }
           - { name: worker, dockerfile: ops/deploy/Dockerfile, target: worker }
           - { name: migrate, dockerfile: ops/deploy/Dockerfile, target: migrate }
           - { name: egress, dockerfile: ops/egress/Dockerfile, target: "" }
+        arch:
+          - { platform: linux/amd64, slug: amd64, runner: ubuntu-latest }
+          - { platform: linux/arm64, slug: arm64, runner: ubuntu-24.04-arm }
     steps:
       - uses: actions/checkout@v4
       - name: Image name
         id: image
-        run: echo "ref=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/flowforge-${{ matrix.name }}" >> "$GITHUB_OUTPUT"
+        run: echo "ref=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/flowforge-${{ matrix.image.name }}" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
@@ -136,21 +142,71 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - uses: docker/build-push-action@v6
+        id: build
         with:
           context: .
-          file: ${{ matrix.dockerfile }}
-          target: ${{ matrix.target }}
-          # The production VPS is x86_64. Add linux/arm64 here for ARM hosts.
-          platforms: linux/amd64
-          push: true
+          file: ${{ matrix.image.dockerfile }}
+          target: ${{ matrix.image.target }}
+          platforms: ${{ matrix.arch.platform }}
+          # Untagged push; the tags are set on the multi-arch index below.
+          outputs: type=image,name=${{ steps.image.outputs.ref }},push-by-digest=true,name-canonical=true,push=true
           provenance: mode=max
           sbom: true
-          tags: |
-            ${{ steps.image.outputs.ref }}:${{ github.ref_name }}
-            ${{ steps.image.outputs.ref }}:latest
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.version=${{ github.ref_name }}
-          cache-from: type=gha,scope=${{ matrix.name }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+          cache-from: type=gha,scope=${{ matrix.image.name }}-${{ matrix.arch.slug }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image.name }}-${{ matrix.arch.slug }}
+      - name: Record digest
+        run: |
+          mkdir -p "$RUNNER_TEMP/digests"
+          digest="${{ steps.build.outputs.digest }}"
+          touch "$RUNNER_TEMP/digests/${digest#sha256:}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: digests-${{ matrix.image.name }}-${{ matrix.arch.slug }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  publish-manifest:
+    # Tags <tag> and latest on an index holding both architectures.
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: true
+      matrix:
+        name: [web, worker, migrate, egress]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/digests
+          pattern: digests-${{ matrix.name }}-*
+          merge-multiple: true
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Create multi-arch tags
+        working-directory: ${{ runner.temp }}/digests
+        run: |
+          ref="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/flowforge-${{ matrix.name }}"
+          test "$(ls | wc -l)" -eq 2
+          docker buildx imagetools create \
+            -t "$ref:${{ github.ref_name }}" -t "$ref:latest" \
+            $(printf "$ref@sha256:%s " *)
+      - name: Check both architectures
+        run: |
+          ref="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/flowforge-${{ matrix.name }}:${{ github.ref_name }}"
+          archs="$(docker buildx imagetools inspect "$ref" --format '{{json .Manifest}}' \
+            | jq -r '[.manifests[].platform.architecture] | map(select(. != "unknown")) | sort | join(",")')"
+          echo "$ref: $archs"
+          test "$archs" = "amd64,arm64"
